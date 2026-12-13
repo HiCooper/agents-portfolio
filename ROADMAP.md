@@ -1,115 +1,89 @@
-# Roadmap — V1
+# Roadmap — V1（v1.1，决策为中心）
 
-V0 已跑通：`cs` CLI + SQLite、决策/批次/审计、`cs serve` 本地 cockpit、`/portfolio` skill、项目 lifecycle、onboarding、team-mode 上报协议。  
-V0 的缺口是：**靠人拉、靠 agent 自觉上报、还没有真实项目闭环、没有决策历史/学习闭环**。
+## 重要修正（2026-12-13）
 
-V1 主题：**低注意力闭环**。三件事：
+v0 的「每天 4 个决策窗 / 5 个 touchpoint / 每批最多 3 张」本质上是**注意力配额**，不是决策质量机制。它让人围着时钟转，也会掩盖真正的问题：决策是否足够好、是否值得人介入。
 
-1. 从 pull 到 push：只在需要人时提醒；
-2. 从 agent 自觉到 agent 驱动上报：人不再执行 `cs report`；
-3. 从 demo 到真实项目：workspace/session、backlog、决策历史与结果。
+V1 改为：**决策为中心，质量优先，渐进授权。**
 
-## 总原则
+1. **不设每日硬上限**  
+   决策按 deadline、影响、年龄排序；人可以在需要时处理任意多批。5 个窗口降级为可选的安静时段/回顾习惯，不再由 skill 强制。
+2. **先有质量，再谈自动化**  
+   每个决策记录证据、推荐、置信度、人工选择、最终结果；用结果校准置信度，统计每个决策类别的准确率。没有 outcome 数据，自动决策就是盲信。
+3. **渐进授权（earned autonomy）**  
+   观察 → 人工批准 → 预授权小类自动执行（可逆、可撤销、可审计）→ 扩大类别。R3、不可逆、对外发送永远人工。
+4. **提醒是异常机制，不是节拍器**  
+   只在决策临近截止/已逾期/高影响/P0/审计到期时提醒；不再按 5 个固定窗口叫人。
 
-- 人只做判断：拍板、取舍、授权、审计；不写 JSON、不盯状态。
-- 服务端是唯一事实源；页面/CLI/DSH 都是客户端。
-- R3 永远人工；v1 不自动执行默认动作。
-- 每个里程碑都有可验证验收，不把“能跑”当“完成”。
+## M1 — 决策质量基线（进行中）
 
-## M1 — 提醒层（已完成，2026-12-13）
-
-**目标**：不用靠记性打开 cockpit；只在有待决策或审计到期时提醒。
+**目标**：先把“决策好不好”变成可记录、可统计、可校准的数据，再谈自动接管。
 
 范围：
 
-- `cs due [--json]`：当前窗口、当前批卡片数、open decisions、P0、audit 是否到期、是否应提醒、下一窗口；只读。
-- `cs notify [--dry-run] [--force]`：调用 due；去重后发 macOS 通知；不决策、不执行默认动作。
-- `GET /api/due`：给 Warp/DSH badge 使用。
-- `scripts/install-reminders.sh` / `uninstall-reminders.sh`：launchd 在 09:30/11:30/14:00/16:00/17:30 调用 `cs notify`。
-- README/ROADMAP 说明。
+- 移除 `/portfolio` skill 和 cockpit 的每日 4 窗/5 批硬限制；保留可选安静时段与按需批处理。
+- `cs due` / `cs notify` 从固定窗口改为决策驱动：deadline 临近、逾期、P0、审计到期才提醒；旧窗口提醒降级为可选。
+- 决策增加 `class`（本地代码/测试文档/依赖补丁/开发配置/架构/schema/外部/生产/通用）。
+- `cs outcome`：记录决策结果（success/failure/partial/reverted）、证据、推荐是否正确、是否人工推翻、是否自动执行。
+- `cs calibration`：按 class/置信度区间统计准确率、推翻率、返工率。
+- 决策结果回链到项目/任务。
+- 旧 M1 的 due/notify/launchd 代码保留为提醒基础设施，但不再作为节奏约束。
 
 验收：
 
-- 有待决策/审计到期才 `should_notify=true`；quiet 不提醒。
-- 同一窗口只通知一次；P0 可例外。
-- `--dry-run` 不写状态、不发通知。
-- 通知不包含“已自动决策/已执行”的表述。
-- 71 tests 全绿 + 新测试；`/api/due` 200。
-- 人每天主动打开 cockpit 次数 ≤5。
-
-实现状态：`cs due` / `cs notify` / `GET /api/due` / `scripts/install-reminders.sh`、`uninstall-reminders.sh` 已完成；`due` 只读、notify 去重与 `--force`、launchd plist 均有测试或 `plutil -lint` 证据。通知只提示去 cockpit 处理，不决策、不执行默认动作。
+- 决策可以在任意时间处理，不再被“窗口用完”拒绝。
+- 每个已决策项可以记录 outcome，并出现在校准统计中。
+- 提醒只在有截止/逾期/P0/审计到期时出现；quiet 不打扰。
+- R3 永远人工；本阶段不自动执行任何决策。
 
 ## M2 — agent 驱动上报（已完成，2026-12-13）
 
-**目标**：人执行 `cs report` 次数 = 0；cockpit 能看到运行中的智能体。
-
-范围：
-
-- `cs checkpoint`：flags 写 status/summary/current_work/next_human_action/agents；不要求手写 JSON。
-- `cs agent start/finish`：记录 role/status/task；任务完成时清理。
-- team-mode 4 个 checkpoint 自动调用；`SubagentStop` 等 hook 收尾（可选）。
-- cockpit 实时智能体（SSE/轮询）与残留检测：任务 done 但 agents 仍 running、`reported_at` 过期。
-- 上报失败/缺字段的降级与提示。
-
-验收：
-
-- 人不再需要执行 `cs report`。
-- 任务完成后无 running 残留；cockpit 显示正确数量/角色/任务。
-- 项目状态/决策在 1 个窗口内出现在 cockpit。
-- 上报失败不伪造数据，doctor/页面可发现。
-
-实现状态：`cs checkpoint`、`cs agent start|finish|list`、doctor 四项检查已完成；team-mode/onboarding 模板已切到 checkpoint（状态/agents）+ report（决策卡）；91 tests。未做 SSE/系统 hook，页面沿用 30s 轮询。
+`cs checkpoint`、`cs agent start|finish|list`、doctor 残留检查；team-mode/onboarding 已切到 checkpoint（状态/agents）+ report（决策卡）。91 tests。
 
 ## M3 — 真实项目闭环
 
-**目标**：3 个真实项目可切换；每个决策能追溯到项目会话与证据。
+- 项目 workspace/session（DSH 命令打开），从已有 repo onboarding。
+- 决策 backlog：当前批 + 全部 open + 历史；不再被“当前批”隐藏。
+- 决策结果回链：done 时关联任务、证据、PR/commit。
+- 项目详情：决策时间线、最近验证、真实智能体活动。
 
-范围：
+## M4 — 小决策渐进授权
 
-- 项目 workspace/session 信息；cockpit「打开项目」跳到 Warp/Claude 项目会话。
-- 从已有 repo onboarding（不只新建 demo）。
-- 决策 backlog：当前批 + 项目全部 open decisions + 历史决策。
-- 决策结果回填：done 时关联结果、证据、PR/commit。
-- 项目详情：决策时间线、最近验证、真实 agent 活动。
+**首批允许的类别**（用户已确认）：
 
-验收：
+- 本地代码 / 测试 / 文档 / 格式化
+- 依赖小版本 / 安全补丁
+- 开发环境配置
 
-- 3 个真实项目可在 cockpit 切换，详情字段完整。
-- 每个 decision 能定位到项目会话/证据文件。
-- 历史决策可查、可审计；open backlog 不被当前批隐藏。
-- 项目 session 深链可用。
+**授权阶梯**：
 
-## M4 — 学习与信任
+1. 观察：系统只建议，人决定；记录 outcome 与置信度。
+2. 预授权：某类决策人批准过一次后，系统在该类内可自动执行**可逆**动作；立即执行 + 撤销 + 审计。
+3. 扩大：连续正确、无事故、校准误差可接受后扩大类别；出现事故/推翻率上升立即降级。
+4. 永远人工：R3、不可逆、生产部署、权限、外部发送、花钱、schema 迁移（需单独评审）。
 
-**目标**：系统能证明自己越用越省注意力，而不是越用越复杂。
+自动执行硬约束：
 
-范围：
-
-- autonomy 升级提案/批准（复用 promotions 表）；R3 永远人工。
-- 决策结果与置信度校准；决策接受率、返工率、延期率。
-- attention 指标：人类分钟/结果、窗口利用率、上下文切换。
-- 备份/导出/迁移；schema migration 规范。
-- 可选：R1 默认动作在明确预授权后执行（R2 逐类、R3 永远人工）——单独评审。
-
-验收：
-
-- 升级有证据、有复核日期；降级有触发条件。
-- 指标能回答“是否更省注意力”；不是只看 token/agent 数。
-- 备份可恢复；迁移可回滚。
-- R3 自动执行次数 = 0。
+- 只在预授权类别 + envelope + 预算内；
+- 必须有 undo/rollback 和审计记录；
+- 每类有 kill switch；
+- 置信度阈值与证据完整度达标；
+- 不自动做产品取舍。
 
 ## 非目标
 
-- 远程访问、多用户、登录、云同步。
-- 自动做 R3 / 自动产品取舍。
-- 替代 Jira/Linear 的项目管理。
-- 为了提醒而提醒的通知轰炸。
-- 在 CLI 里塞 LLM。
+- 远程/多用户/登录/云同步
+- 自动做 R3 / 自动产品取舍
+- 替代 Jira/Linear
+- 通知轰炸
+- CLI 里塞 LLM
 
-## 验收指标
+## 指标
 
-- 人每天主动打开 cockpit ≤5 次，且每次都有事可做。
-- 决策从上报到进入下一批 ≤1 个窗口。
-- 任务完成后的 running agent 残留 = 0。
-- R3 自动执行次数 = 0。
-- 决策证据完整率、一次通过率、延期率、attention 分钟/结果可统计。
+- 决策准确率 / 推翻率 / 校准误差（按 class）
+- 人类分钟 / 决策、人类分钟 / 结果
+- 决策从上报到处理的延迟
+- 逾期率、返工率
+- 自动执行的可逆动作数、回滚数、事故数
+- running agent 残留 = 0
+- R3 自动执行次数 = 0

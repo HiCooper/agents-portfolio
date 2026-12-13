@@ -84,8 +84,8 @@ cs notify                    # 到点且本窗口未提醒过才发 macOS 通知
 cs notify --force            # 同一 notify_key 强制重发
 ```
 
-- `cs due` 只读：不写 batches / attention / events / meta。窗口按 `config.window_times` 的前 `decision_windows` 个作为决策窗、最后一个作为审计窗；输出 `window_kind`（`before|decision|audit|after`）与 `next_window`。
-- `should_notify` 只在三种情况为 true：审计到期未关闭、决策窗内当前批还有卡、存在 P0。`notify_key` 形如 `2026-12-13:11:30:decision`（P0 用 `p0`，审计用 `audit`）。
+- `cs due` 只读：不写 batches / attention / events / meta。当前 M1 基础实现按 `config.window_times` 判断窗口；V1.1 将改为按决策 deadline/逾期/P0/审计提醒，固定窗口只作可选安静时段。输出 `window_kind`（`before|decision|audit|after`）与 `next_window`。
+- `should_notify` 当前只在三种情况为 true：审计到期未关闭、决策窗内当前批还有卡、存在 P0；V1.1 改为决策驱动。`notify_key` 形如 `2026-12-13:11:30:decision`（P0 用 `p0`，审计用 `audit`）。
 - `cs notify` 先调用 `due`：`should_notify=false` 输出 `quiet`；同一 `notify_key` 已发送过则跳过；`--dry-run` 不发送也不写状态；只有发送成功后才把 key 写入 meta `notify.last_key`，失败可重试。
 - macOS 通过 `osascript` 发中文通知（标题「组合驾驶舱」）；非 macOS 或缺少 `osascript` 只输出说明并以 0 退出。通知文案只提示去 cockpit 处理，不包含“已自动决策/已执行”，也不会执行任何默认动作。
 - 非交互检查：`GET /api/due`（`cs serve`）等价 `cs due --json`，供 Warp/DSH badge 轮询。
@@ -288,7 +288,7 @@ cargo build --release
 - 不调用 LLM；`/portfolio` skill 只通过 `cs --json` 读写。
 - 不自动分派、不自动执行默认动作；提醒由 M1 的 `cs notify` 提供，但只提醒，不决策、不执行。
 - 不做多用户、登录、HTTPS、云同步；`cs serve` 仅本机 `127.0.0.1` 单用户。
-- 不接真实项目，先用 demo 数据验证 5 批次模型。
+- 不接真实项目，先用 demo 数据验证决策/批次流程；不设每日批次硬上限。
 
 ## 相关
 

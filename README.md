@@ -222,6 +222,7 @@ cargo build --release
 
 - `/portfolio` Claude Code skill 已包含在 [agents-guild](https://github.com/HiCooper/agents-guild) 的 `skills/portfolio/`
 - 本地 cockpit：`cs serve`
+- V1 路线图：[ROADMAP.md](ROADMAP.md)
 
 ## License
 

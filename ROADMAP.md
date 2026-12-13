@@ -39,7 +39,7 @@ V1 主题：**低注意力闭环**。三件事：
 
 实现状态：`cs due` / `cs notify` / `GET /api/due` / `scripts/install-reminders.sh`、`uninstall-reminders.sh` 已完成；`due` 只读、notify 去重与 `--force`、launchd plist 均有测试或 `plutil -lint` 证据。通知只提示去 cockpit 处理，不决策、不执行默认动作。
 
-## M2 — agent 驱动上报
+## M2 — agent 驱动上报（已完成，2026-12-13）
 
 **目标**：人执行 `cs report` 次数 = 0；cockpit 能看到运行中的智能体。
 
@@ -57,6 +57,8 @@ V1 主题：**低注意力闭环**。三件事：
 - 任务完成后无 running 残留；cockpit 显示正确数量/角色/任务。
 - 项目状态/决策在 1 个窗口内出现在 cockpit。
 - 上报失败不伪造数据，doctor/页面可发现。
+
+实现状态：`cs checkpoint`、`cs agent start|finish|list`、doctor 四项检查已完成；team-mode/onboarding 模板已切到 checkpoint（状态/agents）+ report（决策卡）；91 tests。未做 SSE/系统 hook，页面沿用 30s 轮询。
 
 ## M3 — 真实项目闭环
 

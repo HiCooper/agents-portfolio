@@ -5,13 +5,13 @@
 ## 架构
 
 ```
-项目会话 (team-mode)  --cs report-->  [cs CLI]  --SQLite-->  [cs today/next --json]  -->  Warp / DSH
+项目会话 (team-mode)  --cs checkpoint / cs report-->  [cs CLI]  --SQLite-->  [cs today/next --json]  -->  Warp / DSH
                                          ^
                           幕僚长 LLM (/portfolio)  --cs decide / cs defer / cs audit--
 ```
 
 - `cs` 负责状态、校验、批次规划、渲染和审计，是唯一事实源。
-- 项目会话在检查点 `cs report` 上报状态与 0–3 张决策卡，用 `cs decisions` 取人类结果。
+- 项目会话在检查点用 `cs checkpoint` 上报状态/当前工作/运行的智能体；需要人拍板时用 `cs report` 附带 0–3 张决策卡，再用 `cs decisions` 取人类结果。
 - `cs` 不持有 LLM 状态，不自动执行默认动作；R3 永远需要人工。
 
 ## 安装
@@ -35,6 +35,11 @@ cs init --demo
 cs project list
 cs today
 cs next --json
+cs checkpoint --project demo-c --status running --summary "实现中" \
+  --current-work "订单查询接口" --agent backend=running:接口实现 --agent qa=idle
+cs agent start --project demo-c --role architect --task "冻结契约"
+cs agent list --project demo-c
+cs agent finish --project demo-c --role architect
 cs report --project demo-c --file snapshots/report-example.json --dry-run
 cs decide D-DEMO-003 backoff --note "先上指数退避"
 cs defer D-DEMO-001 --until 2026-12-13T10:00:00+08:00 --reason "等压测复测"
@@ -106,6 +111,10 @@ scripts/uninstall-reminders.sh   # 卸载并删除 plist
 | `cs project update <id> [--name] [--goal] [--phase] [--autonomy] [--status] [--file]` | 修改项目；id 不可改；`--file` 可合并 `name/goal/phase/autonomy/status/non_goals/risk_caps/envelope/attention/state/metrics/memory`，flag 覆盖 file；无变更报错；写 `project.update` event |
 | `cs project pause <id>` / `cs project resume <id>` | 暂停 / 恢复为 active；幂等；resume 检查 3 个 active real 与 L1 上限 |
 | `cs project list` / `cs project show <id>` | 项目列表 / 详情 |
+| `cs checkpoint --project <id> --status <running\|waiting\|blocked\|done> --summary <text> [--current-work <text>] [--next-human-action <text>] [--agent role=status[:task]]... [--clear-agents]` | 轻量检查点：只更新项目状态/agents，不创建 decision；`--agent` 最多 20 个、重复 role 后者覆盖、缺省保留旧值 |
+| `cs agent start --project <id> --role <role> [--task <text>]` | 标记 role 为 running（upsert），不改 `reported_at` |
+| `cs agent finish --project <id> --role <role>` | 移除 role；不存在时幂等 noop |
+| `cs agent list --project <id>` | 输出项目当前 agents |
 | `cs report --project <id> --file <path\|-> [--dry-run]` | 上报项目状态 + 可选 `agents` + 0–3 张决策卡（0 张即状态-only），全量校验、单事务 |
 | `cs decisions --project <id> [--status open\|decided\|deferred\|all] [--since <iso>]` | 项目会话查询决策结果 |
 | `cs today [--peek]` | 组合视图 + 今日 attention + 下一批；每个项目含 `goal/current_work/agents/agents_running/reported_at`；`--peek` 只读，不写 batches/attention/events |
@@ -199,6 +208,38 @@ scripts/uninstall-reminders.sh   # 卸载并删除 plist
 
 `--dry-run` 返回 `{"ok":true,"would_accept":[...],"warnings":[...]}`。
 
+## Agent 驱动上报（M2，`cs checkpoint` / `cs agent`）
+
+日常检查点不再需要写 JSON 文件：`cs checkpoint` 用 flags 更新 `state.status/summary/current_work/next_human_action/agents/reported_at`，**不创建 decision、不写 attention**。需要人拍板时仍用 `cs report` 的决策卡，两者可以在同一 checkpoint 先后调用。
+
+```bash
+# 任务开始/完成
+cs checkpoint --project <id> --status running --summary "实现中" \
+  --current-work "订单查询接口" --next-human-action "无" \
+  --agent backend=running:接口实现 --agent architect=idle --json
+
+# 阻塞/需要决策：可先 checkpoint 状态，再用 cs report 上报决策卡
+cs checkpoint --project <id> --status blocked --summary "等待批准契约" --json
+
+# 任务完成：清空 agents，避免残留“运行中”
+cs checkpoint --project <id> --status done --summary "已验收" --clear-agents --json
+
+# 子 agent 生命周期（不改 reported_at）
+cs agent start --project <id> --role backend --task "接口实现" --json
+cs agent finish --project <id> --role backend --json
+cs agent list --project <id> --json
+```
+
+规则：
+
+- `--status` ∈ `running|waiting|blocked|done`；`--summary` 非空。
+- `--agent role=status[:task]`：`status` ∈ `running|idle|blocked`；task 可空，含冒号时保留剩余部分；同一 role 重复时后者覆盖；最多 20 个。
+- `--clear-agents` 与 `--agent` 互斥；未提供 `--agent` 且未 clear 时保留旧 agents；提供 `--agent` 时整体替换。
+- `--current-work` / `--next-human-action` 缺省写 `null`（与 `cs report` 一致）。
+- 失败（项目不存在、非法 status/role/格式、>20、互斥）exit 1，不写库。
+- `cs agent start` upsert 为 `running/task`，最多 20 个；`finish` 不存在时幂等 noop；`list` 只读。agent 活动只改 `state.agents` 与 `updated_at`，不改 `reported_at`。
+- `cs doctor` 新增：`state.status=done` 且仍有 running agent → warning；`reported_at` 超过 24h → warning；agents >20 → error；同一 role 重复 → error。
+
 ### 项目详情字段（`cs today --json`）
 
 `today` / `today --peek` / `/api/today` 的每个 project 除原有字段外还包含：
@@ -209,9 +250,9 @@ scripts/uninstall-reminders.sh   # 卸载并删除 plist
 | `current_work` | `state_json.current_work` | `null` |
 | `agents` | `state_json.agents` | `[]` |
 | `agents_running` | `agents` 中 `status=running` 的数量 | `0` |
-| `reported_at` | `state_json.reported_at`（最近一次 `cs report`） | `null` |
+| `reported_at` | `state_json.reported_at`（最近一次 `cs report` / `cs checkpoint`） | `null` |
 
-`agents` 的更新语义：上报 JSON 里**有该字段**就整体替换（`[]` 表示清空）；**缺省**则保留上一次的值。任务完成 checkpoint 应主动发 `"agents": []`，避免残留“运行中”。这些数据全部来自 `cs report`，没有 schema 变更，也不自动探测进程。
+`agents` 的更新语义：`cs report` JSON 里**有该字段**就整体替换（`[]` 表示清空），**缺省**则保留；`cs checkpoint` 提供 `--agent` 时整体替换、`--clear-agents` 写 `[]`、两者都缺省时保留；`cs agent start/finish` 按 role 增量维护。任务完成 checkpoint 应主动清空 agents，避免残留“运行中”。这些数据全部来自 CLI，没有 schema 变更，也不自动探测进程。
 
 ## 批次规划
 
@@ -237,8 +278,8 @@ cargo test
 cargo build --release
 ```
 
-- 单元测试：planner 排序/窗口/focus、due 窗口分类（before/decision/audit/after）、report 校验、ID 生成、attention 预算。
-- 集成测试 `tests/cli.rs`：`CARGO_BIN_EXE_cs` + `tempfile`，覆盖 init/demo、project、report（含事务与 dry-run）、next/today（含 `--peek` 只读）、decide/defer/focus、audit、doctor（构造 >1 L1、R3 自动默认、4 张批）、export、demo reset、`PORTFOLIO_DB`、due 只读与窗口、notify quiet/dry-run/去重/force。
+- 单元测试：planner 排序/窗口/focus、due 窗口分类（before/decision/audit/after）、report 校验、checkpoint/agent 参数解析、ID 生成、attention 预算。
+- 集成测试 `tests/cli.rs`：`CARGO_BIN_EXE_cs` + `tempfile`，覆盖 init/demo、project、report（含事务与 dry-run）、checkpoint（状态/agents/clear/重复 role/任务含冒号/非法/>20）、agent start/finish/list（含幂等与 20 上限）、next/today（含 `--peek` 只读）、decide/defer/focus、audit、doctor（构造 >1 L1、R3 自动默认、4 张批、done+running、过期上报、agents 损坏）、export、demo reset、`PORTFOLIO_DB`、due 只读与窗口、notify quiet/dry-run/去重/force。
 - cockpit 测试：临时 DB + 随机端口启动 `cs serve`，覆盖 HTML/JSON、`/api/due` 只读、CSRF 403、错误 Host 403、R3 400/200、decide/defer/audit close、空项目状态。
 - 提醒测试用 `PORTFOLIO_NOW`（ISO 8601）固定时钟、`CS_NOTIFY_OSASCRIPT=/usr/bin/true` 替代真实通知；两者都只用于测试/排查，未设置时走真实时钟与 `osascript`。
 

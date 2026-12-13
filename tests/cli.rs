@@ -2420,3 +2420,551 @@ fn serve_due_endpoint_is_read_only() {
     );
     assert_eq!(meta_count(&env.db), meta_before, "GET /api/due must not write meta");
 }
+
+#[test]
+fn checkpoint_writes_state_and_flows_into_today_without_decisions() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    let view = env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "running",
+        "--summary",
+        "契约已定，进入实现",
+        "--current-work",
+        "实现上报",
+        "--next-human-action",
+        "无",
+        "--agent",
+        "backend=running:迁移:回滚",
+        "--agent",
+        "architect=idle",
+        "--json",
+    ]);
+    assert_eq!(view["ok"], true);
+    let state = &view["project"]["state"];
+    assert_eq!(state["status"], "running");
+    assert_eq!(state["summary"], "契约已定，进入实现");
+    assert_eq!(state["current_work"], "实现上报");
+    assert_eq!(state["next_human_action"], "无");
+    assert_eq!(state["agents"].as_array().unwrap().len(), 2);
+    assert_eq!(state["agents"][0]["role"], "backend");
+    assert_eq!(state["agents"][0]["status"], "running");
+    assert_eq!(state["agents"][0]["task"], "迁移:回滚");
+    assert_eq!(state["agents"][1]["status"], "idle");
+    assert!(state["reported_at"].as_str().unwrap().ends_with("+08:00"));
+
+    // Checkpoint is state-only: no decisions, no attention row.
+    let decisions: i64 = env
+        .conn()
+        .query_row("SELECT COUNT(*) FROM decisions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(decisions, 0);
+    let attention: i64 = env
+        .conn()
+        .query_row("SELECT COUNT(*) FROM attention_days", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(attention, 0);
+
+    let today = env.json(&["today", "--json"]);
+    let project = project_by_id(&today, "p1");
+    assert_eq!(project["current_work"], "实现上报");
+    assert_eq!(project["agents"].as_array().unwrap().len(), 2);
+    assert_eq!(project["agents_running"], 1);
+}
+
+#[test]
+fn checkpoint_agent_parsing_dedupes_and_keeps_colons_in_task() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    // A later duplicate role wins, and the task keeps every colon.
+    let view = env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "running",
+        "--summary",
+        "x",
+        "--agent",
+        "backend=idle:old",
+        "--agent",
+        "backend=running:new:with:colons",
+        "--json",
+    ]);
+    let agents = view["project"]["state"]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["role"], "backend");
+    assert_eq!(agents[0]["status"], "running");
+    assert_eq!(agents[0]["task"], "new:with:colons");
+}
+
+#[test]
+fn checkpoint_agents_replace_clear_and_mutually_exclusive() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "running",
+        "--summary",
+        "x",
+        "--agent",
+        "backend=running",
+        "--agent",
+        "qa=running",
+        "--json",
+    ]);
+    // Providing --agent replaces the whole list.
+    let view = env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "waiting",
+        "--summary",
+        "x",
+        "--agent",
+        "backend=blocked",
+        "--json",
+    ]);
+    let agents = view["project"]["state"]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 1);
+    assert_eq!(agents[0]["status"], "blocked");
+
+    // --clear-agents empties the list.
+    let view = env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "waiting",
+        "--summary",
+        "x",
+        "--clear-agents",
+        "--json",
+    ]);
+    assert_eq!(view["project"]["state"]["agents"], json!([]));
+
+    let output = env.fail(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "waiting",
+        "--summary",
+        "x",
+        "--agent",
+        "qa=running",
+        "--clear-agents",
+    ]);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("conflicts"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn checkpoint_omitted_agents_preserve_previous_list() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "running",
+        "--summary",
+        "x",
+        "--agent",
+        "backend=running",
+        "--json",
+    ]);
+    let view = env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "waiting",
+        "--summary",
+        "y",
+        "--json",
+    ]);
+    assert_eq!(
+        view["project"]["state"]["agents"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(view["project"]["state"]["agents"][0]["role"], "backend");
+}
+
+#[test]
+fn checkpoint_rejects_invalid_input_and_does_not_write() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    env.json(&[
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "running",
+        "--summary",
+        "sentinel",
+        "--json",
+    ]);
+    let before: String = env
+        .conn()
+        .query_row("SELECT state_json FROM projects WHERE id='p1'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+
+    let cases: Vec<Vec<&str>> = vec![
+        vec![
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "busy",
+            "--summary",
+            "x",
+        ],
+        vec![
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "running",
+            "--summary",
+            "   ",
+        ],
+        vec![
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "running",
+            "--summary",
+            "x",
+            "--agent",
+            "=running",
+        ],
+        vec![
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "running",
+            "--summary",
+            "x",
+            "--agent",
+            "backend",
+        ],
+        vec![
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "running",
+            "--summary",
+            "x",
+            "--agent",
+            "backend=busy",
+        ],
+        vec![
+            "checkpoint",
+            "--project",
+            "missing",
+            "--status",
+            "running",
+            "--summary",
+            "x",
+        ],
+    ];
+    for args in cases {
+        env.fail(&args);
+    }
+
+    let mut too_many = vec![
+        "checkpoint",
+        "--project",
+        "p1",
+        "--status",
+        "running",
+        "--summary",
+        "x",
+    ];
+    for _ in 0..21 {
+        too_many.push("--agent");
+        too_many.push("qa=running");
+    }
+    env.fail(&too_many);
+
+    let after: String = env
+        .conn()
+        .query_row("SELECT state_json FROM projects WHERE id='p1'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(before, after, "rejected checkpoints must not write");
+}
+
+#[test]
+fn agent_start_finish_list_flow_is_idempotent_and_keeps_reported_at() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.json_with_env(
+        &[
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "running",
+            "--summary",
+            "x",
+            "--json",
+        ],
+        &[("PORTFOLIO_NOW", NOW_BEFORE)],
+    );
+    let reported_at: Value = {
+        let raw: String = env
+            .conn()
+            .query_row("SELECT state_json FROM projects WHERE id='p1'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        serde_json::from_str::<Value>(&raw).unwrap()["reported_at"].clone()
+    };
+    assert_eq!(reported_at.as_str().unwrap(), NOW_BEFORE);
+
+    let view = env.json(&[
+        "agent",
+        "start",
+        "--project",
+        "p1",
+        "--role",
+        "backend",
+        "--task",
+        "实现",
+        "--json",
+    ]);
+    assert_eq!(view["agents"].as_array().unwrap().len(), 1);
+    assert_eq!(view["agents"][0]["status"], "running");
+    env.json(&[
+        "agent",
+        "start",
+        "--project",
+        "p1",
+        "--role",
+        "qa",
+        "--json",
+    ]);
+    // Upsert replaces the existing role instead of appending a duplicate.
+    let view = env.json(&[
+        "agent",
+        "start",
+        "--project",
+        "p1",
+        "--role",
+        "backend",
+        "--task",
+        "复测",
+        "--json",
+    ]);
+    assert_eq!(view["agents"].as_array().unwrap().len(), 2);
+    assert_eq!(view["agents"][0]["task"], "复测");
+
+    let list = env.json(&["agent", "list", "--project", "p1", "--json"]);
+    assert_eq!(list["agents"].as_array().unwrap().len(), 2);
+
+    let view = env.json(&[
+        "agent",
+        "finish",
+        "--project",
+        "p1",
+        "--role",
+        "backend",
+        "--json",
+    ]);
+    assert_eq!(view["noop"], false);
+    assert_eq!(view["agents"].as_array().unwrap().len(), 1);
+    let view = env.json(&[
+        "agent",
+        "finish",
+        "--project",
+        "p1",
+        "--role",
+        "backend",
+        "--json",
+    ]);
+    assert_eq!(view["noop"], true);
+    assert_eq!(view["agents"].as_array().unwrap().len(), 1);
+
+    // Agent activity is not a report; reported_at must not move.
+    let raw: String = env
+        .conn()
+        .query_row("SELECT state_json FROM projects WHERE id='p1'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let state: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(state["reported_at"], reported_at);
+
+    env.fail(&["agent", "start", "--project", "p1", "--role", "  "]);
+    env.fail(&["agent", "finish", "--project", "p1", "--role", ""]);
+    env.fail(&["agent", "list", "--project", "missing"]);
+}
+
+#[test]
+fn agent_start_caps_agents_at_twenty() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    for index in 0..20 {
+        let role = format!("role-{index}");
+        env.json(&[
+            "agent",
+            "start",
+            "--project",
+            "p1",
+            "--role",
+            &role,
+            "--json",
+        ]);
+    }
+    let output = env.fail(&["agent", "start", "--project", "p1", "--role", "role-20"]);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("already has 20 agents"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn doctor_warns_about_done_with_running_agents_and_stale_report() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.json_with_env(
+        &[
+            "checkpoint",
+            "--project",
+            "p1",
+            "--status",
+            "done",
+            "--summary",
+            "完成",
+            "--agent",
+            "qa=running",
+            "--json",
+        ],
+        &[("PORTFOLIO_NOW", NOW_DECISION)],
+    );
+
+    let output = env.run_with_env(
+        &["doctor", "--json"],
+        &[("PORTFOLIO_NOW", "2026-12-14T12:00:00+08:00")],
+    );
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warnings = view["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|warning| warning
+            .as_str()
+            .unwrap()
+            .contains("done but 1 agent(s) still running")),
+        "warnings: {warnings:?}"
+    );
+    assert!(
+        warnings.iter().any(|warning| warning
+            .as_str()
+            .unwrap()
+            .contains("last report older than 24h")),
+        "warnings: {warnings:?}"
+    );
+
+    // Finishing the agent clears the done+running warning.
+    env.json(&[
+        "agent",
+        "finish",
+        "--project",
+        "p1",
+        "--role",
+        "qa",
+        "--json",
+    ]);
+    let output = env.run_with_env(
+        &["doctor", "--json"],
+        &[("PORTFOLIO_NOW", "2026-12-14T12:00:00+08:00")],
+    );
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warnings = view["warnings"].as_array().unwrap();
+    assert!(
+        !warnings
+            .iter()
+            .any(|warning| warning.as_str().unwrap().contains("still running"))
+    );
+}
+
+#[test]
+fn doctor_errors_on_agent_overflow_and_duplicate_roles() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.add_project("p2");
+
+    let overflow: Vec<Value> = (0..21)
+        .map(|index| json!({"role": format!("role-{index}"), "status": "idle"}))
+        .collect();
+    let duplicated = json!([
+        {"role": "backend", "status": "running"},
+        {"role": "backend", "status": "idle"}
+    ]);
+    let conn = env.conn();
+    conn.execute(
+        "UPDATE projects SET state_json = ?1 WHERE id = 'p1'",
+        [json!({"summary": "x", "agents": overflow}).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE projects SET state_json = ?1 WHERE id = 'p2'",
+        [json!({"summary": "x", "agents": duplicated}).to_string()],
+    )
+    .unwrap();
+
+    let output = env.run(&["doctor", "--json"]);
+    assert!(
+        !output.status.success(),
+        "agent corruption must fail doctor"
+    );
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let errors = view["errors"].as_array().unwrap();
+    assert!(
+        errors.iter().any(|error| error
+            .as_str()
+            .unwrap()
+            .contains("agents has 21 entries; at most 20")),
+        "errors: {errors:?}"
+    );
+    assert!(
+        errors.iter().any(|error| error
+            .as_str()
+            .unwrap()
+            .contains("duplicate agent role \"backend\"")),
+        "errors: {errors:?}"
+    );
+}

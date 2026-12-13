@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use chrono::NaiveTime;
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::cli::Cli;
 use crate::commands::emit_json;
 use crate::db;
-use crate::models::{batch_from_row, decision_from_row};
+use crate::models::{MAX_AGENTS, batch_from_row, decision_from_row};
 use crate::render;
 
 pub fn run(cli: &Cli, conn: &Connection) -> Result<i32> {
@@ -299,6 +299,54 @@ pub fn check(conn: &Connection) -> Result<(Vec<String>, Vec<String>)> {
             errors.push(format!(
                 "project {id}: active project is missing state.summary (run `cs report`)"
             ));
+        }
+    }
+
+    // Agent/report hygiene: stale reports, done projects with running agents,
+    // and corrupted agent lists (over limit or duplicate roles).
+    let mut stmt = conn.prepare("SELECT id, state_json FROM projects ORDER BY id")?;
+    let project_states = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, state_raw) in project_states {
+        let state = db::parse_json_column(&state_raw);
+        let agents = state
+            .get("agents")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if agents.len() > MAX_AGENTS {
+            errors.push(format!(
+                "project {id}: agents has {} entries; at most {MAX_AGENTS}",
+                agents.len()
+            ));
+        }
+        let mut seen_roles = HashSet::new();
+        for agent in &agents {
+            if let Some(role) = agent.get("role").and_then(Value::as_str)
+                && !seen_roles.insert(role.to_string())
+            {
+                errors.push(format!("project {id}: duplicate agent role {role:?}"));
+            }
+        }
+        if state.get("status").and_then(Value::as_str) == Some("done") {
+            let running = agents
+                .iter()
+                .filter(|agent| agent.get("status").and_then(Value::as_str) == Some("running"))
+                .count();
+            if running > 0 {
+                warnings.push(format!(
+                    "project {id}: done but {running} agent(s) still running"
+                ));
+            }
+        }
+        if let Some(reported_at) = state.get("reported_at").and_then(Value::as_str)
+            && let Ok(timestamp) = db::parse_iso(reported_at)
+            && now.signed_duration_since(timestamp) > chrono::Duration::hours(24)
+        {
+            warnings.push(format!("project {id}: last report older than 24h"));
         }
     }
 

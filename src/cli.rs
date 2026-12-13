@@ -46,6 +46,30 @@ pub enum Command {
         #[arg(long = "dry-run")]
         dry_run: bool,
     },
+    /// Report project status and agents without creating decision cards
+    Checkpoint {
+        #[arg(long, value_name = "PROJECT_ID")]
+        project: String,
+        #[arg(long, value_name = "running|waiting|blocked|done")]
+        status: String,
+        #[arg(long, value_name = "TEXT")]
+        summary: String,
+        #[arg(long = "current-work", value_name = "TEXT")]
+        current_work: Option<String>,
+        #[arg(long = "next-human-action", value_name = "TEXT")]
+        next_human_action: Option<String>,
+        /// Repeatable ROLE=STATUS[:TASK]; a later duplicate role wins
+        #[arg(long = "agent", value_name = "ROLE=STATUS[:TASK]")]
+        agent: Vec<String>,
+        /// Clear all agents; mutually exclusive with --agent
+        #[arg(long = "clear-agents")]
+        clear_agents: bool,
+    },
+    /// Start, finish or list a project's running agents
+    Agent {
+        #[command(subcommand)]
+        command: AgentCommand,
+    },
     /// Query decision results for a project session
     Decisions {
         #[arg(long, value_name = "PROJECT_ID")]
@@ -170,6 +194,31 @@ pub enum ProjectCommand {
     List,
     /// Show one project
     Show { id: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AgentCommand {
+    /// Mark a role as running (upsert)
+    Start {
+        #[arg(long, value_name = "PROJECT_ID")]
+        project: String,
+        #[arg(long, value_name = "ROLE")]
+        role: String,
+        #[arg(long, value_name = "TEXT")]
+        task: Option<String>,
+    },
+    /// Remove a role (idempotent noop when absent)
+    Finish {
+        #[arg(long, value_name = "PROJECT_ID")]
+        project: String,
+        #[arg(long, value_name = "ROLE")]
+        role: String,
+    },
+    /// List the project's reported agents
+    List {
+        #[arg(long, value_name = "PROJECT_ID")]
+        project: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]

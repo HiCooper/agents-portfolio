@@ -1,4 +1,6 @@
+pub mod agent;
 pub mod audit;
+pub mod checkpoint;
 pub mod decide;
 pub mod decisions;
 pub mod defer;
@@ -77,6 +79,32 @@ pub fn run(cli: &Cli) -> Result<i32> {
         } => {
             let mut conn = db::open(&path)?;
             report::run(cli, &mut conn, project, file, *dry_run)
+        }
+        Command::Checkpoint {
+            project,
+            status,
+            summary,
+            current_work,
+            next_human_action,
+            agent,
+            clear_agents,
+        } => {
+            let mut conn = db::open(&path)?;
+            checkpoint::run(
+                cli,
+                &mut conn,
+                project,
+                status,
+                summary,
+                current_work.as_deref(),
+                next_human_action.as_deref(),
+                agent,
+                *clear_agents,
+            )
+        }
+        Command::Agent { command } => {
+            let mut conn = db::open(&path)?;
+            agent::run(cli, &mut conn, command)
         }
         Command::Decisions {
             project,

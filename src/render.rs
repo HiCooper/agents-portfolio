@@ -190,6 +190,53 @@ pub fn today(view: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn due(view: &Value) -> String {
+    let window = view
+        .get("window")
+        .and_then(Value::as_str)
+        .unwrap_or("-");
+    let kind = text(view, "window_kind");
+    let notify = if view
+        .get("should_notify")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        "notify"
+    } else {
+        "quiet"
+    };
+    format!(
+        "due {} window {} ({}); pending {}; open {}; p0 {}; audit {}; next {} {}; {}: {}",
+        text(view, "date"),
+        window,
+        kind,
+        view.get("pending_batch").and_then(Value::as_i64).unwrap_or(0),
+        view.get("open_decisions")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        view.get("p0").and_then(Value::as_i64).unwrap_or(0),
+        if view
+            .get("audit_due")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            "due"
+        } else if view
+            .get("audit_closed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            "closed"
+        } else {
+            "no"
+        },
+        text(view, "next_window"),
+        text(view, "next_window_date"),
+        notify,
+        text(view, "reason"),
+    )
+}
+
 pub fn next(view: &Value) -> String {
     if view.get("quiet").and_then(Value::as_bool).unwrap_or(false) {
         return text(view, "message");

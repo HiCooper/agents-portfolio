@@ -32,6 +32,9 @@
 - cockpit 页面 UI 全中文；项目/决策 ID、命令、文件路径保留原文（标识符）
 - 项目详情数据：`today` 项目含 goal/current_work/agents/agents_running/reported_at；`cs report` 的 agents 可选，缺省保留、`[]` 清空
 - 运行中 agents 由项目协调者上报，不自动探测进程
+- M1 提醒层：`cs due` 只读判断窗口/待决策/P0/审计；`cs notify` 去重后发 macOS 通知；`GET /api/due`
+- 时间注入：`PORTFOLIO_NOW` 只用于测试/排查；未设置走真实时钟
+- 去重状态：meta `notify.last_key`；无 schema 变更
 - 拍板 API：CSRF token + Host 白名单；R3 需 `confirm_r3`；无自动决策
 - 项目生命周期：`project update/pause/resume`；WIP 只算 `is_demo=0 AND status=active`，L1 上限也只算 active real；demo 不占名额
 - planner 只从 active 项目取候选；paused/queued 的 open decision 保留但不展示
@@ -53,6 +56,7 @@
 - 2026-12-12：team-mode portfolio checkpoints；`.team/portfolio.json` 标记；agent 上报，人只拍板
 - 2026-12-12：`cs serve` local cockpit；`--peek` 只读；current batch 先恢复再规划；CSRF/R3 门禁
 - 2026-12-12：项目详情数据 goal/current_work/agents；agents 由 report 上报，缺省保留、`[]` 清空
+- 2026-12-13：M1 提醒层；due 只读、notify 去重、launchd 5 窗口、`/api/due`；不自动决策
 
 ## 验收状态
 
@@ -66,6 +70,7 @@
 - 2026-12-12 项目上报验收通过：team-mode 4 checkpoints + portfolio-report 模板；临时 DB 中 dry-run/写入/doctor/decisions 全通过；0 卡 status-only 也通过
 - 2026-12-12 cockpit 验收通过：65 tests（24 单元 + 41 集成）；HTTP 200/400/403/409；peek 前后 batches/attention/events 不变；2 卡批连续；页面已启动
 - 2026-12-12 项目详情数据验收通过：71 tests；report agents→today 暴露；缺省保留、[] 清空；非法 role/status 拒绝
+- 2026-12-13 M1 验收通过：82 tests；due before/decision/audit/after；notify dry-run/去重/force；`/api/due` 200；launchd plist lint 通过
 - 2026-12-12 用户 demo 走查通过；默认 DB 重置为干净 demo；`cs` 已安装到 `~/.local/bin/cs`
 
 ## 已知边界
@@ -89,3 +94,5 @@
 - 决策未回时项目可继续独立任务或明确 blocked；不伪造结果、不自动选 option
 - cockpit 仍是 pull：页面不会主动提醒；只监听 127.0.0.1，不做远程/登录；无浏览器 E2E
 - 页面写操作只允许当前下一批的 decision；非当前批返回 404
+- M1 launchd 未实际安装（用户手动跑 scripts/install-reminders.sh）；通知 URL 固定 8765
+- P0 与审计同时到期时 notify_key 取 audit（审计优先）；P0 在 after 仍可 should_notify

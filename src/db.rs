@@ -15,7 +15,15 @@ pub fn tz() -> FixedOffset {
     FixedOffset::east_opt(8 * 3600).expect("+08:00 is a valid offset")
 }
 
+/// Current time. `PORTFOLIO_NOW` (RFC 3339) overrides the clock; used by tests
+/// and manual dry runs so window decisions are reproducible. Unset/invalid
+/// values fall back to the real clock.
 pub fn now() -> DateTime<FixedOffset> {
+    if let Ok(raw) = env::var("PORTFOLIO_NOW")
+        && let Ok(value) = parse_iso(&raw)
+    {
+        return value;
+    }
     Utc::now().with_timezone(&tz())
 }
 

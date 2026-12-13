@@ -6,6 +6,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -33,7 +34,9 @@ impl Env {
             .arg("--db")
             .arg(&self.db)
             .args(args)
-            .env_remove("PORTFOLIO_DB");
+            .env_remove("PORTFOLIO_DB")
+            .env_remove("PORTFOLIO_NOW")
+            .env_remove("CS_NOTIFY_OSASCRIPT");
         command
     }
 
@@ -41,8 +44,23 @@ impl Env {
         self.command(args).output().unwrap()
     }
 
+    fn run_with_env(&self, args: &[&str], envs: &[(&str, &str)]) -> Output {
+        let mut command = self.command(args);
+        for (key, value) in envs {
+            command.env(key, value);
+        }
+        command.output().unwrap()
+    }
+
     fn json(&self, args: &[&str]) -> Value {
-        let output = self.run(args);
+        self.json_from(self.run(args), args)
+    }
+
+    fn json_with_env(&self, args: &[&str], envs: &[(&str, &str)]) -> Value {
+        self.json_from(self.run_with_env(args, envs), args)
+    }
+
+    fn json_from(&self, output: Output, args: &[&str]) -> Value {
         assert!(
             output.status.success(),
             "cs {args:?} failed\nstderr: {}\nstdout: {}",
@@ -200,6 +218,9 @@ fn project_by_id<'a>(view: &'a Value, id: &str) -> &'a Value {
 }
 
 const FUTURE: &str = "2030-01-01T09:00:00+08:00";
+const NOW_BEFORE: &str = "2026-12-13T08:00:00+08:00";
+const NOW_DECISION: &str = "2026-12-13T11:35:00+08:00";
+const NOW_AUDIT: &str = "2026-12-13T18:00:00+08:00";
 
 #[test]
 fn init_creates_schema_and_is_idempotent() {
@@ -1617,6 +1638,202 @@ fn doctor_warns_about_inactive_projects_with_open_decisions() {
     );
 }
 
+// --- reminders (`cs due` / `cs notify`) -----------------------------------
+
+#[test]
+fn due_reports_decision_window_and_is_read_only() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-DUE-1", "P2", None), card("D-DUE-2", "P2", None)],
+    ));
+
+    let before = table_counts(&env.db);
+    let meta_before = meta_count(&env.db);
+    let view = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_DECISION)]);
+    assert_eq!(view["ok"], true);
+    assert_eq!(view["date"], "2026-12-13");
+    assert_eq!(view["window"], "11:30");
+    assert_eq!(view["window_kind"], "decision");
+    assert_eq!(view["next_window"], "14:00");
+    assert_eq!(view["next_window_date"], "2026-12-13");
+    assert_eq!(view["pending_batch"], 2);
+    assert_eq!(view["open_decisions"], 2);
+    assert_eq!(view["p0"], 0);
+    assert_eq!(view["audit_due"], false);
+    assert_eq!(view["audit_closed"], false);
+    assert_eq!(view["should_notify"], true);
+    assert_eq!(view["notify_key"], "2026-12-13:11:30:decision");
+    assert!(
+        view["reason"].as_str().unwrap().contains("2"),
+        "reason must mention the pending cards: {view}"
+    );
+    assert_eq!(
+        table_counts(&env.db),
+        before,
+        "due must not write batches, attention or events"
+    );
+    assert_eq!(meta_count(&env.db), meta_before, "due must not write meta");
+}
+
+#[test]
+fn due_classifies_before_audit_after_and_p0() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload("p1", vec![card("D-DUE-W", "P2", None)]));
+
+    let before = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
+    assert_eq!(before["window_kind"], "before");
+    assert_eq!(before["window"], Value::Null);
+    assert_eq!(before["next_window"], "09:30");
+    assert_eq!(before["should_notify"], false);
+    assert_eq!(before["pending_batch"], 1);
+    assert!(before["reason"].as_str().unwrap().contains("未到决策窗口"));
+
+    let audit = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_AUDIT)]);
+    assert_eq!(audit["window_kind"], "audit");
+    assert_eq!(audit["window"], "17:30");
+    assert_eq!(audit["next_window"], "09:30");
+    assert_eq!(audit["next_window_date"], "2026-12-14");
+    assert_eq!(audit["audit_due"], true);
+    assert_eq!(audit["audit_closed"], false);
+    assert_eq!(audit["should_notify"], true);
+    assert_eq!(audit["notify_key"], "2026-12-13:17:30:audit");
+    assert_eq!(audit["reason"], "今日审计待关闭");
+
+    env.json_with_env(
+        &["audit", "--close", "--json"],
+        &[("PORTFOLIO_NOW", NOW_AUDIT)],
+    );
+    let after = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_AUDIT)]);
+    assert_eq!(after["window_kind"], "after");
+    assert_eq!(after["audit_closed"], true);
+    assert_eq!(after["audit_due"], false);
+    assert_eq!(after["should_notify"], false, "after+closed must be quiet");
+
+    // P0 overrides quiet/after: the user still needs to look.
+    env.conn()
+        .execute(
+            "UPDATE decisions SET priority = 'P0', deadline = ?1 WHERE id = 'D-DUE-W'",
+            ["2026-12-13T23:00:00+08:00"],
+        )
+        .unwrap();
+    let p0 = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_AUDIT)]);
+    assert_eq!(p0["p0"], 1);
+    assert_eq!(p0["should_notify"], true);
+    assert_eq!(p0["notify_key"], "2026-12-13:17:30:p0");
+    assert!(p0["reason"].as_str().unwrap().contains("P0"));
+}
+
+#[test]
+fn notify_dry_run_and_quiet_do_not_write_or_send() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-N1", "P2", None), card("D-N2", "P2", None)],
+    ));
+    let meta_before = meta_count(&env.db);
+
+    // Nonexistent osascript proves `--dry-run` never calls the sender.
+    let dry = env.json_with_env(
+        &["notify", "--dry-run", "--json"],
+        &[
+            ("PORTFOLIO_NOW", NOW_DECISION),
+            ("CS_NOTIFY_OSASCRIPT", "/nonexistent-osascript"),
+        ],
+    );
+    assert_eq!(dry["ok"], true);
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["sent"], false);
+    assert_eq!(dry["skipped"], true);
+    assert_eq!(dry["notify_key"], "2026-12-13:11:30:decision");
+    assert_eq!(dry["title"], "组合驾驶舱");
+    assert!(dry["body"].as_str().unwrap().contains("当前批 2 张决策"));
+    assert!(dry["body"].as_str().unwrap().contains("http://127.0.0.1:8765/"));
+    assert_eq!(meta_count(&env.db), meta_before, "dry-run must not write meta");
+
+    let quiet = env.json_with_env(&["notify", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
+    assert_eq!(quiet["ok"], true);
+    assert_eq!(quiet["reason"], "quiet");
+    assert_eq!(quiet["sent"], false);
+    assert_eq!(quiet["skipped"], true);
+    assert_eq!(meta_count(&env.db), meta_before, "quiet must not write meta");
+}
+
+#[test]
+fn notify_dedupes_per_key_and_force_resends() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload("p1", vec![card("D-N3", "P2", None)]));
+    let envs = [
+        ("PORTFOLIO_NOW", NOW_DECISION),
+        ("CS_NOTIFY_OSASCRIPT", "/usr/bin/true"),
+    ];
+
+    let first = env.json_with_env(&["notify", "--json"], &envs);
+    assert_eq!(first["sent"], true);
+    assert_eq!(first["skipped"], false);
+    assert_eq!(first["notify_key"], "2026-12-13:11:30:decision");
+    assert_eq!(
+        meta_value(&env.db, "notify.last_key").as_deref(),
+        Some("2026-12-13:11:30:decision")
+    );
+    for forbidden in ["已自动决策", "已执行"] {
+        assert!(
+            !first["body"].as_str().unwrap().contains(forbidden),
+            "notification must not claim autonomous execution: {first}"
+        );
+    }
+
+    let again = env.json_with_env(&["notify", "--json"], &envs);
+    assert_eq!(again["sent"], false);
+    assert_eq!(again["skipped"], true);
+    assert_eq!(again["reason"], "duplicate");
+
+    let forced = env.json_with_env(&["notify", "--force", "--json"], &envs);
+    assert_eq!(forced["sent"], true);
+    assert_eq!(forced["skipped"], false);
+    assert_eq!(
+        meta_value(&env.db, "notify.last_key").as_deref(),
+        Some("2026-12-13:11:30:decision")
+    );
+}
+
+#[test]
+fn notify_missing_osascript_explains_and_does_not_write_meta() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload("p1", vec![card("D-N4", "P2", None)]));
+    let meta_before = meta_count(&env.db);
+
+    let view = env.json_with_env(
+        &["notify", "--json"],
+        &[
+            ("PORTFOLIO_NOW", NOW_DECISION),
+            ("CS_NOTIFY_OSASCRIPT", "/nonexistent-osascript"),
+        ],
+    );
+    assert_eq!(view["ok"], true);
+    assert_eq!(view["reason"], "unavailable");
+    assert_eq!(view["sent"], false);
+    assert!(
+        view["message"].as_str().unwrap().contains("osascript"),
+        "unavailable must explain the missing sender: {view}"
+    );
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "a missing sender must not record notify.last_key"
+    );
+}
+
 // --- cockpit (`cs serve`) -------------------------------------------------
 
 struct Serve {
@@ -1759,6 +1976,22 @@ fn table_counts(db: &Path) -> (i64, i64, i64) {
         .unwrap()
     };
     (count("batches"), count("attention_days"), count("events"))
+}
+
+fn meta_count(db: &Path) -> i64 {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM meta", [], |row| row.get(0))
+        .unwrap()
+}
+
+fn meta_value(db: &Path, key: &str) -> Option<String> {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
+        row.get(0)
+    })
+    .optional()
+    .unwrap()
 }
 
 fn decision_status(db: &Path, id: &str) -> (String, Option<Value>) {
@@ -2163,4 +2396,27 @@ fn serve_empty_database_shows_onboarding_state() {
     assert_eq!(page.status, 200);
     assert!(page.body.contains("还没有项目"));
     assert!(page.body.contains("cs project add"));
+}
+
+#[test]
+fn serve_due_endpoint_is_read_only() {
+    let env = Env::new();
+    env.init_demo();
+    let serve = Serve::start(&env);
+    let before = table_counts(&env.db);
+    let meta_before = meta_count(&env.db);
+
+    let due = serve.get("/api/due");
+    assert_eq!(due.status, 200);
+    let view = due.json();
+    assert_eq!(view["ok"], true);
+    assert!(view["should_notify"].is_boolean());
+    assert!(view["notify_key"].as_str().is_some());
+    assert!(view["window_kind"].as_str().is_some());
+    assert_eq!(
+        table_counts(&env.db),
+        before,
+        "GET /api/due must not write batches, attention or events"
+    );
+    assert_eq!(meta_count(&env.db), meta_before, "GET /api/due must not write meta");
 }

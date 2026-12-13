@@ -74,6 +74,7 @@ fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/api/today", get(api_today))
+        .route("/api/due", get(api_due))
         .route("/api/audit", get(api_audit))
         .route("/api/doctor", get(api_doctor))
         .route("/api/decide", post(api_decide))
@@ -115,6 +116,23 @@ async fn api_today(State(state): State<AppState>, headers: HeaderMap) -> Respons
             "--json".to_string(),
         ],
     ) {
+        Ok(value) => {
+            if value.get("ok").and_then(Value::as_bool) == Some(true) {
+                json_response(StatusCode::OK, value)
+            } else {
+                json_response(StatusCode::INTERNAL_SERVER_ERROR, value)
+            }
+        }
+        Err(error) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &error),
+    }
+}
+
+/// Reminder state for Warp/DSH badges. Equivalent to `cs due --json`, read-only.
+async fn api_due(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = guard(&headers, &state, false) {
+        return response;
+    }
+    match call_cs(&state, &["due".to_string(), "--json".to_string()]) {
         Ok(value) => {
             if value.get("ok").and_then(Value::as_bool) == Some(true) {
                 json_response(StatusCode::OK, value)

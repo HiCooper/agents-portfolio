@@ -67,6 +67,17 @@ pub enum Command {
         #[arg(long)]
         peek: bool,
     },
+    /// Read-only reminder state for the current window
+    Due,
+    /// Send a macOS notification when due (deduped via meta)
+    Notify {
+        /// Print the message without sending or writing state
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// Send even when this notify_key was already delivered
+        #[arg(long)]
+        force: bool,
+    },
     /// Record a human decision
     Decide {
         decision_id: String,

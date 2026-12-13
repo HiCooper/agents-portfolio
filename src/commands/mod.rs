@@ -4,10 +4,12 @@ pub mod decisions;
 pub mod defer;
 pub mod demo;
 pub mod doctor;
+pub mod due;
 pub mod export;
 pub mod focus;
 pub mod init;
 pub mod next;
+pub mod notify;
 pub mod project;
 pub mod report;
 pub mod serve;
@@ -91,6 +93,14 @@ pub fn run(cli: &Cli) -> Result<i32> {
         Command::Next { peek } => {
             let mut conn = db::open(&path)?;
             next::run(cli, &mut conn, *peek)
+        }
+        Command::Due => {
+            let conn = db::open(&path)?;
+            due::run(cli, &conn)
+        }
+        Command::Notify { dry_run, force } => {
+            let conn = db::open(&path)?;
+            notify::run(cli, &conn, *dry_run, *force)
         }
         Command::Decide {
             decision_id,

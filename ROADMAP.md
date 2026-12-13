@@ -16,7 +16,7 @@ V1 主题：**低注意力闭环**。三件事：
 - R3 永远人工；v1 不自动执行默认动作。
 - 每个里程碑都有可验证验收，不把“能跑”当“完成”。
 
-## M1 — 提醒层（进行中）
+## M1 — 提醒层（已完成，2026-12-13）
 
 **目标**：不用靠记性打开 cockpit；只在有待决策或审计到期时提醒。
 
@@ -36,6 +36,8 @@ V1 主题：**低注意力闭环**。三件事：
 - 通知不包含“已自动决策/已执行”的表述。
 - 71 tests 全绿 + 新测试；`/api/due` 200。
 - 人每天主动打开 cockpit 次数 ≤5。
+
+实现状态：`cs due` / `cs notify` / `GET /api/due` / `scripts/install-reminders.sh`、`uninstall-reminders.sh` 已完成；`due` 只读、notify 去重与 `--force`、launchd plist 均有测试或 `plutil -lint` 证据。通知只提示去 cockpit 处理，不决策、不执行默认动作。
 
 ## M2 — agent 驱动上报
 

@@ -69,6 +69,34 @@ cs serve --open     # macOS：启动后打开默认浏览器
 
 数据库默认在 `~/Projects/portfolio/data/portfolio.db`。覆盖顺序：`--db <path>` > `PORTFOLIO_DB` > 默认路径。
 
+## 提醒（M1，`cs due` / `cs notify`）
+
+```bash
+cs due                       # 一行摘要
+cs due --json                # 窗口、当前批卡片数、open/P0、审计、should_notify、notify_key
+cs notify --dry-run --json   # 查看将要发送的标题/正文/key，不发送、不写状态
+cs notify                    # 到点且本窗口未提醒过才发 macOS 通知
+cs notify --force            # 同一 notify_key 强制重发
+```
+
+- `cs due` 只读：不写 batches / attention / events / meta。窗口按 `config.window_times` 的前 `decision_windows` 个作为决策窗、最后一个作为审计窗；输出 `window_kind`（`before|decision|audit|after`）与 `next_window`。
+- `should_notify` 只在三种情况为 true：审计到期未关闭、决策窗内当前批还有卡、存在 P0。`notify_key` 形如 `2026-12-13:11:30:decision`（P0 用 `p0`，审计用 `audit`）。
+- `cs notify` 先调用 `due`：`should_notify=false` 输出 `quiet`；同一 `notify_key` 已发送过则跳过；`--dry-run` 不发送也不写状态；只有发送成功后才把 key 写入 meta `notify.last_key`，失败可重试。
+- macOS 通过 `osascript` 发中文通知（标题「组合驾驶舱」）；非 macOS 或缺少 `osascript` 只输出说明并以 0 退出。通知文案只提示去 cockpit 处理，不包含“已自动决策/已执行”，也不会执行任何默认动作。
+- 非交互检查：`GET /api/due`（`cs serve`）等价 `cs due --json`，供 Warp/DSH badge 轮询。
+
+### launchd 定时提醒（手动安装）
+
+```bash
+scripts/install-reminders.sh     # 生成并加载 launchd agent
+scripts/uninstall-reminders.sh   # 卸载并删除 plist
+```
+
+- 安装脚本优先使用 `command -v cs`，否则回退 `~/Projects/portfolio/target/release/cs`；plist 写入 cs 绝对路径。
+- 五个窗口 09:30 / 11:30 / 14:00 / 16:00 / 17:30 各调用一次 `cs notify`；日志在 `~/Library/Logs/portfolio-reminders.log`。
+- 脚本不会自动运行；需要你自己执行。卸载不会删除 `cs` 或数据库。
+- 测试/排查可用 `PORTFOLIO_REMINDERS_NO_LOAD=1 scripts/install-reminders.sh` 只生成 plist（再用 `plutil -lint` 校验）。
+
 ## 命令
 
 | 命令 | 说明 |
@@ -82,6 +110,8 @@ cs serve --open     # macOS：启动后打开默认浏览器
 | `cs decisions --project <id> [--status open\|decided\|deferred\|all] [--since <iso>]` | 项目会话查询决策结果 |
 | `cs today [--peek]` | 组合视图 + 今日 attention + 下一批；每个项目含 `goal/current_work/agents/agents_running/reported_at`；`--peek` 只读，不写 batches/attention/events |
 | `cs next [--peek]` | 规划/复用下一批决策卡（1–3 张、只装一个项目）；`--peek` 只读规划 |
+| `cs due [--json]` | 只读提醒状态：窗口、当前批卡片数、open/P0、审计、should_notify、notify_key |
+| `cs notify [--dry-run] [--force] [--json]` | 到点提醒：去重后发 macOS 通知；`--dry-run` 只输出文案；不决策、不执行默认动作 |
 | `cs serve [--port 8765] [--open]` | 在 `127.0.0.1` 启动本地 cockpit（见上） |
 | `cs decide <decision-id> <option-id> [--note]` | 记录人工决策 |
 | `cs defer <decision-id> --until <iso> [--reason]` | 延期，到期后重新进入候选 |
@@ -207,14 +237,15 @@ cargo test
 cargo build --release
 ```
 
-- 单元测试：planner 排序/窗口/focus、report 校验、ID 生成、attention 预算。
-- 集成测试 `tests/cli.rs`：`CARGO_BIN_EXE_cs` + `tempfile`，覆盖 init/demo、project、report（含事务与 dry-run）、next/today（含 `--peek` 只读）、decide/defer/focus、audit、doctor（构造 >1 L1、R3 自动默认、4 张批）、export、demo reset、`PORTFOLIO_DB`。
-- cockpit 测试：临时 DB + 随机端口启动 `cs serve`，覆盖 HTML/JSON、CSRF 403、错误 Host 403、R3 400/200、decide/defer/audit close、空项目状态。
+- 单元测试：planner 排序/窗口/focus、due 窗口分类（before/decision/audit/after）、report 校验、ID 生成、attention 预算。
+- 集成测试 `tests/cli.rs`：`CARGO_BIN_EXE_cs` + `tempfile`，覆盖 init/demo、project、report（含事务与 dry-run）、next/today（含 `--peek` 只读）、decide/defer/focus、audit、doctor（构造 >1 L1、R3 自动默认、4 张批）、export、demo reset、`PORTFOLIO_DB`、due 只读与窗口、notify quiet/dry-run/去重/force。
+- cockpit 测试：临时 DB + 随机端口启动 `cs serve`，覆盖 HTML/JSON、`/api/due` 只读、CSRF 403、错误 Host 403、R3 400/200、decide/defer/audit close、空项目状态。
+- 提醒测试用 `PORTFOLIO_NOW`（ISO 8601）固定时钟、`CS_NOTIFY_OSASCRIPT=/usr/bin/true` 替代真实通知；两者都只用于测试/排查，未设置时走真实时钟与 `osascript`。
 
 ## v0 非目标
 
 - 不调用 LLM；`/portfolio` skill 只通过 `cs --json` 读写。
-- 不自动分派、不自动执行默认动作，不做通知 / daemon / 远程访问。
+- 不自动分派、不自动执行默认动作；提醒由 M1 的 `cs notify` 提供，但只提醒，不决策、不执行。
 - 不做多用户、登录、HTTPS、云同步；`cs serve` 仅本机 `127.0.0.1` 单用户。
 - 不接真实项目，先用 demo 数据验证 5 批次模型。
 

@@ -12,6 +12,7 @@
  * model returns a low-risk allow. Approvals are escalated by default.
  */
 
+import { execFile } from 'node:child_process'
 import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -26,6 +27,9 @@ const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/
 const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/
 const AUTONOMY = new Set(['L1', 'L2'])
+const SOURCE = new Set(['dsh', 'claude'])
+/** One macOS notification per session/kind at most this often. */
+const NOTIFY_COOLDOWN_MS = 5 * 60 * 1000
 /** Model decision budget; a slow model must not hold the session hostage. */
 const LLM_TIMEOUT_MS = 8_000
 const MAX_RECENT_MESSAGES = 8
@@ -131,6 +135,34 @@ function normalizeTools(value) {
 }
 
 /**
+ * Validate the session source. Claude sessions are read-only observers.
+ * @param value - unknown value.
+ * @param fallback - value used when omitted.
+ * @returns `dsh` or `claude`.
+ */
+function normalizeSource(value, fallback = 'dsh') {
+  const source = value === undefined || value === null || value === '' ? fallback : value
+  if (typeof source !== 'string' || !SOURCE.has(source)) {
+    throw new CustodyError('custody/bad-request', 'source must be dsh or claude')
+  }
+  return source
+}
+
+/**
+ * Validate the per-session notification switch.
+ * @param value - unknown value.
+ * @param fallback - value used when omitted.
+ * @returns the boolean.
+ */
+function normalizeNotify(value, fallback = true) {
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== 'boolean') {
+    throw new CustodyError('custody/bad-request', 'notify must be a boolean')
+  }
+  return value
+}
+
+/**
  * @param entry - unknown persisted row.
  * @returns a validated detached custody entry.
  */
@@ -139,9 +171,11 @@ function normalizeEntry(entry) {
   const sessionId = requireSessionId(entry.session_id)
   return {
     session_id: sessionId,
+    source: normalizeSource(entry.source),
     project_id: optionalProjectId(entry.project_id),
     autonomy: normalizeAutonomy(entry.autonomy),
     auto_approve_tools: normalizeTools(entry.auto_approve_tools),
+    notify: normalizeNotify(entry.notify),
     attached_at: typeof entry.attached_at === 'string' ? entry.attached_at : new Date(0).toISOString(),
     updated_at: typeof entry.updated_at === 'string' ? entry.updated_at : new Date(0).toISOString(),
   }
@@ -253,9 +287,11 @@ export function createCustodyStore({ file }) {
     async attach(input) {
       if (!isRecord(input)) throw new CustodyError('custody/bad-request', 'attach requires an object')
       const sessionId = requireSessionId(input.session_id)
+      const source = normalizeSource(input.source)
       const autonomy = normalizeAutonomy(input.autonomy)
       const projectId = optionalProjectId(input.project_id)
       const tools = normalizeTools(input.auto_approve_tools)
+      const notify = normalizeNotify(input.notify)
       const state = await read()
       const existing = state.sessions[sessionId]
       if (existing === undefined && Object.keys(state.sessions).length >= MAX_SESSIONS) {
@@ -264,9 +300,11 @@ export function createCustodyStore({ file }) {
       const now = new Date().toISOString()
       const entry = {
         session_id: sessionId,
+        source,
         project_id: projectId,
         autonomy,
         auto_approve_tools: tools,
+        notify,
         attached_at: existing?.attached_at ?? now,
         updated_at: now,
       }
@@ -286,12 +324,15 @@ export function createCustodyStore({ file }) {
       const state = await read()
       const existing = state.sessions[id]
       if (existing === undefined) throw new CustodyError('custody/not-found', `session ${id} is not custodied`)
+      const source = patch.source === undefined ? existing.source : normalizeSource(patch.source)
       const entry = {
         ...existing,
+        source,
         autonomy: patch.autonomy === undefined ? existing.autonomy : normalizeAutonomy(patch.autonomy),
         auto_approve_tools: patch.auto_approve_tools === undefined
           ? existing.auto_approve_tools
           : normalizeTools(patch.auto_approve_tools),
+        notify: patch.notify === undefined ? existing.notify : normalizeNotify(patch.notify),
         project_id: patch.project_id === undefined ? existing.project_id : optionalProjectId(patch.project_id),
         updated_at: new Date().toISOString(),
       }
@@ -713,19 +754,93 @@ async function decideApproval(ctx, sessionId, entry, request) {
 }
 
 /**
+ * Default macOS escalation notification. Non-macOS hosts are a no-op.
+ * The body carries only the request kind, never session content.
+ * @param kind - `question` or `approval`.
+ */
+export function defaultEscalationNotify(kind) {
+  if (process.platform !== 'darwin') return
+  const body = kind === 'approval' ? '有一个审批等你处理' : '有一个提问等你处理'
+  execFile(
+    '/usr/bin/osascript',
+    ['-e', `display notification "${body}" with title "船长"`],
+    { timeout: 3_000, windowsHide: true },
+    () => {
+      // Notification Center may be disabled; escalation still holds in DSH.
+    },
+  )
+}
+
+/**
+ * Coalesce escalation notifications per session and kind. The Captain may see
+ * several pending inputs in one turn; one notification per five minutes is
+ * enough to pull the owner back without a burst.
+ * @param options - sender, cooldown, clock.
+ * @returns the notifier.
+ */
+export function createEscalationNotifier({ send, cooldownMs = NOTIFY_COOLDOWN_MS, now = Date.now } = {}) {
+  const last = new Map()
+  return {
+    /**
+     * @param input - `{sessionId, kind, entry}`.
+     * @returns whether a notification was sent.
+     */
+    notify({ sessionId, kind, entry }) {
+      if (entry?.notify === false) return false
+      const key = `${sessionId}\u0000${kind}`
+      const timestamp = now()
+      const previous = last.get(key)
+      if (previous !== undefined && timestamp - previous < cooldownMs) return false
+      last.set(key, timestamp)
+      if (last.size > 200) {
+        const cutoff = timestamp - cooldownMs
+        for (const [item, sentAt] of last) {
+          if (sentAt < cutoff) last.delete(item)
+        }
+      }
+      try {
+        send?.(kind, entry)
+      } catch {
+        // A notification failure must not change the escalation path.
+      }
+      return true
+    },
+    /** Test seam: drop the dedupe window. */
+    reset() {
+      last.clear()
+    },
+  }
+}
+
+/**
  * Create the custody controller: store access plus the two waterfall
  * interceptors. The caller owns installation/disposal through `install()`.
  * @param ctx - host context (`sessions`, `llm`).
- * @param options - store, log path, audit hook.
+ * @param options - store, log path, notification sender, cooldown.
  * @returns the controller.
  */
-export function createCustodyController(ctx, { store, logFile }) {
+export function createCustodyController(ctx, {
+  store,
+  logFile,
+  notify = defaultEscalationNotify,
+  notifyCooldownMs = NOTIFY_COOLDOWN_MS,
+} = {}) {
   const inFlight = new Set()
+  const escalator = createEscalationNotifier({ send: notify, cooldownMs: notifyCooldownMs })
   /**
    * Append one audit row without letting a log failure break the decision.
    * @param row - audit fields.
    */
   const audit = row => appendCustodyLog(logFile, row)
+  /**
+   * Append one audit row and schedule the (coalesced) owner notification.
+   * @param row - audit fields.
+   * @param entry - custody entry.
+   */
+  const escalate = async (row, entry) => {
+    await audit(row)
+    escalator.notify({ sessionId: row.session_id, kind: row.kind, entry })
+  }
 
   /**
    * Handle one pending user-question batch.
@@ -743,34 +858,35 @@ export function createCustodyController(ctx, { store, logFile }) {
       return next()
     }
     if (entry === null) return next()
+    if (entry.source !== 'dsh') return next()
     if (entry.autonomy !== 'L2') {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'L1 observe', questions: Array.isArray(request.questions) ? request.questions.length : 0 })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'L1 observe', questions: Array.isArray(request.questions) ? request.questions.length : 0 }, entry)
       return next()
     }
     if (shouldEscalateQuestions(request.questions)) {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'deterministic safety gate', questions: Array.isArray(request.questions) ? request.questions.length : 0 })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'deterministic safety gate', questions: Array.isArray(request.questions) ? request.questions.length : 0 }, entry)
       return next()
     }
     if (inFlight.has(sessionId)) {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'another captain decision is in flight', questions: Array.isArray(request.questions) ? request.questions.length : 0 })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'another captain decision is in flight', questions: Array.isArray(request.questions) ? request.questions.length : 0 }, entry)
       return next()
     }
     inFlight.add(sessionId)
     try {
       const decision = await decideQuestions(ctx, sessionId, entry, request)
       if (decision.decision !== 'answer') {
-        await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: decision.reason || 'model escalated', questions: Array.isArray(request.questions) ? request.questions.length : 0 })
+        await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: decision.reason || 'model escalated', questions: Array.isArray(request.questions) ? request.questions.length : 0 }, entry)
         return next()
       }
       const answer = answerForQuestions(request.questions, decision)
       if (answer === null) {
-        await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'model answer failed validation', questions: Array.isArray(request.questions) ? request.questions.length : 0 })
+        await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: 'model answer failed validation', questions: Array.isArray(request.questions) ? request.questions.length : 0 }, entry)
         return next()
       }
       await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'answered', reason: decision.reason || '', questions: answer.answers.length })
       return answer
     } catch (error) {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: messageOf(error), questions: Array.isArray(request.questions) ? request.questions.length : 0 })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'question', action: 'escalated', reason: messageOf(error), questions: Array.isArray(request.questions) ? request.questions.length : 0 }, entry)
       return next()
     } finally {
       inFlight.delete(sessionId)
@@ -793,13 +909,14 @@ export function createCustodyController(ctx, { store, logFile }) {
       return next()
     }
     if (entry === null) return next()
+    if (entry.source !== 'dsh') return next()
     const tool = typeof request.toolName === 'string' ? request.toolName : ''
     if (entry.autonomy !== 'L2' || !entry.auto_approve_tools.includes(tool)) {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool }, entry)
       return next()
     }
     if (inFlight.has(sessionId)) {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool, reason: 'another captain decision is in flight' })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool, reason: 'another captain decision is in flight' }, entry)
       return next()
     }
     inFlight.add(sessionId)
@@ -809,10 +926,10 @@ export function createCustodyController(ctx, { store, logFile }) {
         await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'allowed', tool })
         return 'allowed-once'
       }
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool, reason: decision.reason || 'model escalated' })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool, reason: decision.reason || 'model escalated' }, entry)
       return next()
     } catch (error) {
-      await audit({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool, reason: messageOf(error) })
+      await escalate({ session_id: sessionId, project_id: entry.project_id, kind: 'approval', action: 'escalated', tool, reason: messageOf(error) }, entry)
       return next()
     } finally {
       inFlight.delete(sessionId)

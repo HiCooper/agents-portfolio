@@ -23,12 +23,21 @@ import {
   createCustodyStore,
   custodyFilePath,
   custodyLogPath,
+  defaultEscalationNotify,
   readCustodyLog,
   requireSessionId,
 } from './custody.js'
+import {
+  activeClaudeEvents,
+  captainSocketPath,
+  claudeEventsPath,
+  createClaudeEventWatcher,
+  readClaudeEvents,
+} from './claude-events.js'
+import { createClaudeBroker } from './claude-broker.js'
 
 export const name = 'portfolio'
-export const inject = ['connection', 'sessions', 'llm']
+export const inject = ['connection', 'sessions', 'llm', 'sessionController']
 
 const execFileAsync = promisify(execFile)
 
@@ -66,11 +75,26 @@ class CsError extends Error {
  * @param ctx - plugin context carrying the Connection service.
  */
 export function apply(ctx) {
+  const store = createCustodyStore({ file: custodyFilePath() })
   const custody = createCustodyController(ctx, {
-    store: createCustodyStore({ file: custodyFilePath() }),
+    store,
     logFile: custodyLogPath(),
   })
   ctx.effect(() => custody.install(), 'portfolio: custody interceptors')
+  const claudeWatcher = createClaudeEventWatcher({
+    file: claudeEventsPath(),
+    store,
+    notify: defaultEscalationNotify,
+  })
+  ctx.effect(() => claudeWatcher.start(), 'portfolio: claude event watcher')
+  const claudeBroker = createClaudeBroker({
+    ctx,
+    store,
+    socketPath: captainSocketPath(),
+    eventFile: claudeEventsPath(),
+    logFile: custodyLogPath(),
+  })
+  ctx.effect(() => claudeBroker.start(), 'portfolio: claude decision broker')
   ctx.connection.fetch.register({
     path: ROUTE_PATH,
     methods: ROUTE_METHODS,
@@ -157,25 +181,29 @@ async function custodyAttach(payload, custody) {
   const sessionId = requireSessionId(payload.session_id)
   const entry = await custody.store.attach({
     session_id: sessionId,
+    source: payload.source,
     project_id: payload.project_id,
     autonomy: payload.autonomy,
     auto_approve_tools: payload.auto_approve_tools,
+    notify: payload.notify,
   })
   return { ok: true, value: entry }
 }
 
 /**
  * Update one custody policy.
- * @param payload - `{session_id, autonomy, auto_approve_tools, project_id}`.
+ * @param payload - `{session_id, autonomy, auto_approve_tools, project_id, notify}`.
  * @param custody - custody controller.
  * @returns the stored entry.
  */
 async function custodyUpdate(payload, custody) {
   const sessionId = requireSessionId(payload.session_id)
   const entry = await custody.store.update(sessionId, {
+    source: payload.source,
     autonomy: payload.autonomy,
     auto_approve_tools: payload.auto_approve_tools,
     project_id: payload.project_id,
+    notify: payload.notify,
   })
   return { ok: true, value: entry }
 }
@@ -224,9 +252,15 @@ async function snapshot(custody) {
     log: custodyLog.status === 'fulfilled' ? custodyLog.value : [],
     error: custodyEntries.status === 'rejected' ? errorText(custodyEntries.reason) : null,
   }
+  const claudeValue = { events: [], error: null }
+  try {
+    claudeValue.events = activeClaudeEvents(readClaudeEvents(claudeEventsPath(), 200))
+  } catch (error) {
+    claudeValue.error = errorText(error)
+  }
   if (today.status === 'rejected') {
     errors.today = csMessage(today.reason)
-    return failure('portfolio/snapshot-failed', errors.today, { errors, custody: custodyValue })
+    return failure('portfolio/snapshot-failed', errors.today, { errors, custody: custodyValue, claude: claudeValue })
   }
   if (backlog.status === 'rejected') errors.backlog = csMessage(backlog.reason)
   if (due.status === 'rejected') errors.due = csMessage(due.reason)
@@ -238,6 +272,7 @@ async function snapshot(custody) {
       due: due.status === 'fulfilled' ? due.value : null,
       errors,
       custody: custodyValue,
+      claude: claudeValue,
     },
   }
 }

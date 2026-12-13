@@ -64,8 +64,56 @@ overrides the path. The store and audit log are owner-only (0600).
   allowlist through `auto_approve_tools` in the custody store; only then is the model
   asked, and only a low-risk allow returns `allowed-once`.
 - Every answer/escalation is appended to `~/.dsh/portfolio/custody-log.jsonl`.
+- Every escalation sends one macOS notification (title 船长), coalesced to at most
+  one per Session/kind per five minutes. The per-row **Notify** checkbox disables it
+  for that Session.
 - The Captain never executes project actions, writes project files, or answers a
   free-form `other` pending input. Claude Code sessions are not attachable yet.
+
+## Claude Code inbox and write-back
+
+Claude Code hooks append normalized events to
+`~/.dsh/portfolio/claude-events.jsonl` (`PORTFOLIO_CLAUDE_EVENTS` overrides the
+path). Install them with:
+
+```bash
+cd ~/Projects/portfolio
+node scripts/install-claude-hooks.mjs
+# remove only these entries later
+node scripts/install-claude-hooks.mjs --uninstall
+```
+
+The installer backs up `~/.claude/settings.json`, merges only its own entries,
+and preserves every other setting. Installed hooks: `PermissionRequest`,
+`PermissionDenied`, `PreToolUse` / `PostToolUse` for
+`AskUserQuestion|ExitPlanMode`, `Stop`, `Interrupt`, `SessionStart`, and
+`SessionEnd`.
+
+The Captain's **Claude Code** tab lists pending questions, plan approvals, and
+permission requests. Attach a session at **L1 (read-only)** to only show and
+notify. Attach at **L2** to let the local broker write back:
+
+- **Questions** — only when the deterministic gate passes and the model answers
+  with labels actually offered by the question. The hook returns
+  `permissionDecision: "allow"` plus `updatedInput.answers`.
+- **Permissions** — only when the exact tool is in the custody entry's
+  `auto_approve_tools` **and** the model rates the exact call low-risk. The hook
+  returns `decision.behavior: "allow"` for that one call; it never writes
+  `updatedPermissions`.
+- **Plan approval** (`ExitPlanMode`) is notify-only in this version.
+
+The hook asks the broker over `~/.dsh/portfolio/captain.sock` (0600;
+`PORTFOLIO_CAPTAIN_SOCKET` overrides). It waits up to 12 s; the Claude Code hook
+timeout is 20 s for `PreToolUse` / `PermissionRequest`. If DSH is not running,
+the broker escalates, the model fails, the answer fails validation, or the
+socket times out, the hook prints nothing and exits 0 — Claude Code's normal
+question/permission UI takes over. The event is appended before the decision, so
+the inbox always sees the request.
+
+Caveats: workspace trust gates hooks until the folder is trusted; the command
+stores the absolute Node path used at install time (re-run after a Node
+upgrade); a new Claude Code session is needed before new hooks are active. The
+broker uses the DSH default model route.
 
 ## Data path
 
@@ -79,6 +127,7 @@ through `ctx.connection.rpc.call('/api', 'portfolio', …)`, and the Host runs t
 | `decide` | re-reads `cs backlog --json`, checks R3, then `cs decide <id> <option> [--note] --json` |
 | `defer` | `cs defer <id> --until <iso> --reason <text> --json` |
 | `custody.*` | reads/writes the custody store and audit log; never calls `cs` |
+| Claude tab | reads `~/.dsh/portfolio/claude-events.jsonl` written by the Claude Code hook; L2 decisions go through the local broker socket |
 
 Binary resolution order: `CS_BIN`, then `cs` on `PATH`, then
 `~/Projects/portfolio/target/release/cs`. The Host inherits `PORTFOLIO_DB` from the DSH
@@ -119,12 +168,32 @@ node --test test/*.test.mjs
 # UI smoke against a portfolio-test profile on :8799
 DSH_TOKEN=<profile token> NODE_PATH=$(npm root -g) node test/ui-smoke.cjs
 DSH_TOKEN=<profile token> NODE_PATH=$(npm root -g) node test/custody-smoke.cjs
+DSH_TOKEN=<profile token> NODE_PATH=$(npm root -g) node test/claude-smoke.cjs
 ```
+
+`claude-smoke.cjs` expects the test profile to run with
+`PORTFOLIO_CLAUDE_EVENTS` pointing at a temp JSONL seeded through
+`scripts/claude-captain-hook.mjs`; it attaches a Claude entry at L1, switches it
+to L2, checks the row badge, and releases it.
 
 `custody-smoke.cjs` attaches `smoke-session-1` as L2 through the Custody tab,
 checks the row/policy, then releases it. It needs
 `PORTFOLIO_CUSTODY_FILE=/tmp/...` on the test profile so it never touches the
 daily custody registry.
+
+`verify-live.cjs` is the real-model end-to-end check. Start a SECOND web-profile
+instance on a spare port (for example `8800`) with a temp DB and custody file,
+then:
+
+```bash
+DSH_TOKEN=<token> DSH_PORT=8800 \
+PORTFOLIO_CUSTODY_FILE=/tmp/portfolio-custody-test.json \
+NODE_PATH=$(npm root -g) node test/verify-live.cjs
+```
+
+It creates one session, attaches it as L2, asks a `user-questions` question,
+prints the audit decision, and deletes the session through
+`@local/session-delete`. Never point it at the live 3080 process.
 
 ## Safety
 
@@ -137,4 +206,7 @@ daily custody registry.
   writes a `cs` decision. Custody L2 may answer a low-risk question after the
   deterministic gate and model review; approvals remain delegated unless the exact
   tool is in `auto_approve_tools`.
+- Claude Code defaults to L1 read-only. At L2 the hook may answer an offered
+  question or allow an explicitly allowlisted tool once; it never writes arbitrary
+  content, never auto-denies, and never adds persistent permission rules.
 - Nothing auto-opens DSH, auto-executes a decision, writes project files, or commits.

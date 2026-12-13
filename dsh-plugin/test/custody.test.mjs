@@ -9,6 +9,7 @@ import {
   answerForQuestions,
   createCustodyController,
   createCustodyStore,
+  createEscalationNotifier,
   parseApprovalDecision,
   parseQuestionDecision,
   readLlmText,
@@ -43,11 +44,17 @@ test('custody store attaches, updates and releases sessions', async () => {
     assert.equal(attached.project_id, 'orders')
     assert.equal(attached.autonomy, 'L1')
     assert.deepEqual(attached.auto_approve_tools, [])
+    assert.equal(attached.notify, true)
     assert.equal((await fixture.store.get('session-1')).session_id, 'session-1')
 
-    const updated = await fixture.store.update('session-1', { autonomy: 'L2', auto_approve_tools: ['bash', 'bash'] })
+    const updated = await fixture.store.update('session-1', {
+      autonomy: 'L2',
+      auto_approve_tools: ['bash', 'bash'],
+      notify: false,
+    })
     assert.equal(updated.autonomy, 'L2')
     assert.deepEqual(updated.auto_approve_tools, ['bash'])
+    assert.equal(updated.notify, false)
     assert.equal(updated.attached_at, attached.attached_at)
 
     assert.equal(await fixture.store.release('session-1'), true)
@@ -69,6 +76,10 @@ test('custody store rejects invalid policy and a corrupt file', async () => {
       fixture.store.attach({ session_id: 'session-1', autonomy: 'L9' }),
       error => error instanceof CustodyError && error.code === 'custody/bad-request',
     )
+    await assert.rejects(
+      fixture.store.attach({ session_id: 'session-1', notify: 'yes' }),
+      error => error instanceof CustodyError && error.code === 'custody/bad-request',
+    )
     await writeFile(fixture.file, '{not json', 'utf8')
     await assert.rejects(
       fixture.store.list(),
@@ -77,6 +88,23 @@ test('custody store rejects invalid policy and a corrupt file', async () => {
   } finally {
     await fixture.dispose()
   }
+})
+
+test('escalation notifications respect the per-kind cooldown and the per-session switch', () => {
+  let clock = 0
+  const sent = []
+  const notifier = createEscalationNotifier({
+    send: kind => sent.push(kind),
+    cooldownMs: 1_000,
+    now: () => clock,
+  })
+  assert.equal(notifier.notify({ sessionId: 's1', kind: 'question', entry: {} }), true)
+  assert.equal(notifier.notify({ sessionId: 's1', kind: 'question', entry: {} }), false)
+  clock = 1_001
+  assert.equal(notifier.notify({ sessionId: 's1', kind: 'question', entry: {} }), true)
+  assert.equal(notifier.notify({ sessionId: 's1', kind: 'approval', entry: {} }), true)
+  assert.equal(notifier.notify({ sessionId: 's2', kind: 'question', entry: { notify: false } }), false)
+  assert.deepEqual(sent, ['question', 'question', 'approval'])
 })
 
 test('deterministic gate escalates approvals, plans, multi-select and hard terms', () => {
@@ -174,13 +202,19 @@ test('L2 controller answers a low-risk question and audits it', async () => {
       answers: [{ id: 'q1', selected: ['pnpm'] }],
       reason: 'repo uses pnpm',
     }))
-    const controller = createCustodyController(ctx, { store: fixture.store, logFile: fixture.log })
+    const sent = []
+    const controller = createCustodyController(ctx, {
+      store: fixture.store,
+      logFile: fixture.log,
+      notify: kind => sent.push(kind),
+    })
     const request = {
       agent: { session: { id: 'session-1' } },
       questions: [{ id: 'q1', question: 'Which package manager?', options: [{ label: 'pnpm' }, { label: 'npm' }] }],
     }
     const answer = await controller.handleQuestion(request, () => 'NEXT')
     assert.deepEqual(answer, { answers: [{ id: 'q1', selected: ['pnpm'] }] })
+    assert.deepEqual(sent, [])
     const log = await readFile(fixture.log, 'utf8')
     assert.match(log, /"action":"answered"/)
   } finally {
@@ -191,14 +225,22 @@ test('L2 controller answers a low-risk question and audits it', async () => {
 test('L1 and unsafe questions delegate, and model failures fail closed', async () => {
   const fixture = await tempStore()
   try {
-    const l1 = createCustodyController(fakeCtx('{}'), { store: fixture.store, logFile: fixture.log })
+    const sent = []
+    const l1 = createCustodyController(fakeCtx('{}'), {
+      store: fixture.store,
+      logFile: fixture.log,
+      notify: kind => sent.push(kind),
+    })
     await fixture.store.attach({ session_id: 'session-1', autonomy: 'L1' })
     const request = {
       agent: { session: { id: 'session-1' } },
       questions: [{ id: 'q1', question: 'Which package manager?', options: [{ label: 'pnpm' }] }],
     }
     assert.equal(await l1.handleQuestion(request, () => 'NEXT'), 'NEXT')
+    assert.deepEqual(sent, ['question'])
 
+    // The same session/kind is inside the five-minute notification window.
+    sent.length = 0
     await fixture.store.update('session-1', { autonomy: 'L2' })
     assert.equal(
       await l1.handleQuestion({
@@ -207,13 +249,39 @@ test('L1 and unsafe questions delegate, and model failures fail closed', async (
       }, () => 'NEXT'),
       'NEXT',
     )
+    assert.deepEqual(sent, [], 'same session/question is coalesced')
 
     const broken = {
       sessions: { get: () => undefined },
       llm: { stream() { throw new Error('no route') } },
     }
-    const controller = createCustodyController(broken, { store: fixture.store, logFile: fixture.log })
+    const controller = createCustodyController(broken, {
+      store: fixture.store,
+      logFile: fixture.log,
+      notify: () => {},
+    })
     assert.equal(await controller.handleQuestion(request, () => 'NEXT'), 'NEXT')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('per-session notify=false suppresses escalation notifications', async () => {
+  const fixture = await tempStore()
+  try {
+    await fixture.store.attach({ session_id: 'session-2', autonomy: 'L1', notify: false })
+    const sent = []
+    const controller = createCustodyController(fakeCtx('{}'), {
+      store: fixture.store,
+      logFile: fixture.log,
+      notify: kind => sent.push(kind),
+    })
+    const request = {
+      agent: { session: { id: 'session-2' } },
+      questions: [{ id: 'q1', question: 'Which test command?', options: [{ label: 'pnpm test' }] }],
+    }
+    assert.equal(await controller.handleQuestion(request, () => 'NEXT'), 'NEXT')
+    assert.deepEqual(sent, [])
   } finally {
     await fixture.dispose()
   }
@@ -223,14 +291,20 @@ test('approvals are delegated unless the exact tool is allowlisted and the model
   const fixture = await tempStore()
   try {
     await fixture.store.attach({ session_id: 'session-1', autonomy: 'L2' })
-    const delegated = createCustodyController(fakeCtx('{}'), { store: fixture.store, logFile: fixture.log })
+    const sent = []
+    const delegated = createCustodyController(fakeCtx('{}'), {
+      store: fixture.store,
+      logFile: fixture.log,
+      notify: kind => sent.push(kind),
+    })
     const request = { agent: { session: { id: 'session-1' } }, toolName: 'bash', callId: 'call-1', reason: 'ls' }
     assert.equal(await delegated.handleApproval(request, () => 'NEXT'), 'NEXT')
+    assert.deepEqual(sent, ['approval'])
 
     await fixture.store.update('session-1', { auto_approve_tools: ['bash'] })
     const allowed = createCustodyController(
       fakeCtx(JSON.stringify({ decision: 'allow', risk: 'low', reason: 'read-only ls' })),
-      { store: fixture.store, logFile: fixture.log },
+      { store: fixture.store, logFile: fixture.log, notify: () => {} },
     )
     assert.equal(await allowed.handleApproval(request, () => 'NEXT'), 'allowed-once')
     assert.deepEqual(parseApprovalDecision('{"decision":"escalate","risk":"high","reason":"no"}'), {

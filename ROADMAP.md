@@ -99,13 +99,16 @@ V1 改为：**决策为中心，质量优先，渐进授权。**
 - L1 只观察/提醒；L2 用会话自己的模型路由回答低风险 `user-questions/request`，确定性门禁拦截生产/迁移/删除/对外/凭据/权限/花钱/产品取舍/plan review/多选。
 - 审批默认全部升级；只有 custody 条目显式配置 `auto_approve_tools` 且模型判定 low-risk 才返回 `allowed-once`。
 - 每次回答/升级写 `~/.dsh/portfolio/custody-log.jsonl`；注册表 `~/.dsh/portfolio/custody.json`（0600，`PORTFOLIO_CUSTODY_FILE` 可覆盖）。
-- 单测覆盖 store、门禁、答案校验、流解析与 L1/L2 委托；8799 测试 profile 走查 attach/release、390px、暗色、console 0 error。
+- 升级发 macOS 通知，按会话/类型 5 分钟去重；Custody 行可关闭单个会话的通知。
+- Claude Code 接入：`scripts/install-claude-hooks.mjs` 安装 PermissionRequest / PermissionDenied / PreToolUse(AskUserQuestion|ExitPlanMode) / PostToolUse / Stop / Interrupt / SessionStart / SessionEnd hook；事件写 `~/.dsh/portfolio/claude-events.jsonl`，DSH「Claude Code」页签展示并可 attach。
+- Claude Code 写回 v1：L1 只读；L2 通过本地 Unix socket broker（`~/.dsh/portfolio/captain.sock`）代答低风险问题（只选题目给出的 label），并只对 custody 条目显式 `auto_approve_tools` 中的工具批准单次权限；计划审批仍升级。
+- 单测覆盖 store、通知去重、门禁、答案校验、流解析、hook 归一化、broker 决策/校验/socket、安装器；8799 测试 profile 走查 attach/release、Claude L1→L2、390px、暗色、console 0 error；web profile 实机验证真实模型下的 question answer 与 permission allow。
 
 **仍未实现**：
 
-- Claude Code 会话的读取/写回适配器（目前只有 DSH）。
+- Claude Code 计划审批（`ExitPlanMode`）与 MCP elicitation 的写回。
+- Claude Code 任意内容写回（只做选项答案与单次权限决定）。
 - 自由文本 `other` pending input 的自动回复。
-- 托管升级的 macOS 通知（v1 依赖 DSH 红点/attention 区）。
 - 托管注册表还不是 `cs` 的一部分；它只是运行时交互状态，决策事实仍在 `cs`。
 
 范围：

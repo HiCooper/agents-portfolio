@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
       attentionOther: 'Input',
       tabCustody: 'Custody ({count})',
       custodyTitle: 'Session custody',
-      custodyHint: 'Attach a DSH session. L1 only reminds you; L2 answers low-risk questions automatically. Approvals always wait for you.',
+      custodyHint: 'Attach a DSH session. L1 only reminds you; L2 answers low-risk questions automatically. Approvals always wait for you. IDs not starting with session- are Claude Code sessions; their L2 answers low-risk questions.',
       custodySession: 'Session ID',
       custodyAutonomy: 'Autonomy',
       custodyAttach: 'Attach',
@@ -129,6 +129,7 @@ window.__ModuleLoader__.load({
       custodyProject: 'Project',
       custodyUnregistered: 'Unregistered project',
       custodyAttached: 'Custodied',
+      custodyNotify: 'Notify',
       custodyLog: 'Recent captain actions',
       custodyNoLog: 'No actions yet.',
       custodyAttachFailed: 'Attach failed: {message}',
@@ -140,6 +141,24 @@ window.__ModuleLoader__.load({
       custodyActionError: 'Error',
       custodyQuestion: 'Question',
       custodyApproval: 'Approval',
+      tabClaude: 'Claude Code ({count})',
+      claudeTitle: 'Claude Code waiting',
+      claudeHint: 'L1 is read-only. L2 answers low-risk questions and only explicitly allowlisted permissions. The Captain never writes arbitrary content into a Claude Code session.',
+      claudeEmpty: 'No Claude Code session is waiting.',
+      claudeError: 'Could not read Claude Code events: {message}',
+      claudeQuestion: 'Question',
+      claudePlan: 'Plan approval',
+      claudePermission: 'Permission',
+      claudeNotification: 'Notification',
+      claudeAttach: 'Attach (read-only)',
+      claudeAttached: 'Read-only',
+      claudeOptions: 'Options: {options}',
+      custodySource: 'Source',
+      custodySourceClaude: 'Claude Code',
+      custodyReadOnly: 'Read-only',
+      claudeL1: 'Read-only',
+      claudeL2: 'Answer low-risk',
+      claudeWritebackHint: 'L1 read-only. L2 answers low-risk questions; permission auto-allow only for an explicit tool allowlist.',
     }
 
     const ZH = {
@@ -229,7 +248,7 @@ window.__ModuleLoader__.load({
       attentionOther: '输入',
       tabCustody: '托管 ({count})',
       custodyTitle: '会话托管',
-      custodyHint: '把 DSH 会话交给船长。L1 只提醒；L2 自动回答低风险问题；审批始终等你。',
+      custodyHint: '把 DSH 会话交给船长。L1 只提醒；L2 自动回答低风险问题；审批始终等你。不以 session- 开头的 id 是 Claude Code 会话，L2 时代答低风险问题。',
       custodySession: '会话 ID',
       custodyAutonomy: '授权',
       custodyAttach: '托管',
@@ -242,6 +261,7 @@ window.__ModuleLoader__.load({
       custodyProject: '项目',
       custodyUnregistered: '未注册项目',
       custodyAttached: '托管中',
+      custodyNotify: '通知',
       custodyLog: '最近托管动作',
       custodyNoLog: '还没有动作。',
       custodyAttachFailed: '托管失败：{message}',
@@ -253,6 +273,24 @@ window.__ModuleLoader__.load({
       custodyActionError: '错误',
       custodyQuestion: '提问',
       custodyApproval: '审批',
+      tabClaude: 'Claude Code ({count})',
+      claudeTitle: 'Claude Code 等待',
+      claudeHint: 'L1 只读；L2 代答低风险问题，权限仅限显式 allowlist。船长不会向 Claude Code 会话写入任意内容。',
+      claudeEmpty: '没有等待中的 Claude Code 会话。',
+      claudeError: '读取 Claude Code 事件失败：{message}',
+      claudeQuestion: '提问',
+      claudePlan: '计划审批',
+      claudePermission: '权限',
+      claudeNotification: '通知',
+      claudeAttach: '托管（只读）',
+      claudeAttached: '只读',
+      claudeOptions: '选项：{options}',
+      custodySource: '来源',
+      custodySourceClaude: 'Claude Code',
+      custodyReadOnly: '只读',
+      claudeL1: '只读',
+      claudeL2: '代答低风险',
+      claudeWritebackHint: 'L1 只读；L2 代答低风险问题，权限仅限显式 allowlist。',
     }
 
     // DSH-native page styling: alias tokens, inherited font, shallow fills and
@@ -299,13 +337,31 @@ window.__ModuleLoader__.load({
       '.dsh-portfolio-input{flex:1;min-width:180px;height:32px;padding:0 10px;border:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l3)}',
       '.dsh-portfolio-input::placeholder{color:var(--dsw-alias-label-tertiary)}',
       '.dsh-portfolio-select{height:28px;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l3)}',
-      '.dsh-portfolio-custody-row{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 0;border-top:.5px solid var(--dsw-alias-border-l1)}',
+      '.dsh-portfolio-custody-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;padding:10px 0;border-top:.5px solid var(--dsw-alias-border-l1)}',
+      '.dsh-portfolio-custody-notify{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px;cursor:pointer}',
+      '.dsh-portfolio-custody-notify input{margin:0;accent-color:var(--dsw-alias-label-primary)}',
       '.dsh-portfolio-custody-row:first-child{border-top:0}',
       '.dsh-portfolio-custody-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
       '.dsh-portfolio-custody-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-size:13px;line-height:19px}',
       '.dsh-portfolio-custody-meta{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px}',
       '.dsh-portfolio-custody-log{margin-top:18px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l1)}',
       '.dsh-portfolio-custody-log .dsh-portfolio-list{font-size:12px;line-height:18px}',
+      '.dsh-portfolio-claude{display:flex;flex-direction:column;gap:0}',
+      '.dsh-portfolio-claude-hint{margin:0 0 14px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}',
+      '.dsh-portfolio-claude-list{display:flex;flex-direction:column;gap:8px}',
+      '.dsh-portfolio-claude-row{display:flex;align-items:flex-start;gap:10px;min-width:0;flex-wrap:wrap;padding:12px 14px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-card-fill,var(--dsw-alias-bg-layer-1))}',
+      '.dsh-portfolio-claude-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}',
+      '.dsh-portfolio-claude-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
+      '.dsh-portfolio-claude-time{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
+      '.dsh-portfolio-claude-title{color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:20px;word-break:break-word}',
+      '.dsh-portfolio-claude-detail{color:var(--dsw-alias-label-secondary);font-size:13px;line-height:19px;white-space:pre-wrap;word-break:break-word}',
+      '.dsh-portfolio-claude-options{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;word-break:break-word}',
+      '.dsh-portfolio-claude-meta{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}',
+      '.dsh-portfolio-claude-actions{flex:none;display:flex;align-items:center}',
+      '.dsh-portfolio-claude-question{color:var(--dsw-alias-state-business-primary)}',
+      '.dsh-portfolio-claude-plan{color:var(--dsw-alias-state-business-primary)}',
+      '.dsh-portfolio-claude-permission{color:var(--dsw-alias-state-warn-label);background:var(--dsw-alias-state-warn-tertiary)}',
+      '.dsh-portfolio-claude-notification{color:var(--dsw-alias-label-secondary)}',
       '.dsh-portfolio-tabs{display:flex;align-items:center;gap:2px;min-width:0;flex-wrap:wrap;border-bottom:.5px solid var(--dsw-alias-border-l1);margin:0 0 14px}',
       '.dsh-portfolio-tab{position:relative;height:34px;padding:0 10px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}',
       '.dsh-portfolio-tab:hover{color:var(--dsw-alias-label-primary)}',
@@ -944,6 +1000,11 @@ window.__ModuleLoader__.load({
           for (const entry of custodyEntries) {
             if (typeof entry.session_id === 'string') custodyById.set(entry.session_id, entry)
           }
+          const claude = isRecord(data) && isRecord(data.claude) ? data.claude : null
+          const claudeEvents = claude !== null && Array.isArray(claude.events)
+            ? claude.events.filter(isRecord)
+            : []
+          const claudeError = claude !== null && typeof claude.error === 'string' ? claude.error : null
           // Projects arrive with the Host snapshot; remap scan rows without
           // restarting the root scan.
           React.useEffect(() => {
@@ -1421,20 +1482,33 @@ window.__ModuleLoader__.load({
           }
 
           /**
+           * DSH session ids start with `session-`; everything else is treated as
+           * a read-only Claude Code session.
+           * @param sessionId - Session identity.
+           * @returns `dsh` or `claude`.
+           */
+          function inferSource(sessionId) {
+            return /^session-/.test(sessionId) ? 'dsh' : 'claude'
+          }
+
+          /**
            * Attach one session. L1 is the default; the form can ask for L2.
            * @param sessionId - Session identity.
            * @param autonomy - L1 or L2.
            * @param projectId - matched portfolio project, when known.
+           * @param source - `dsh` or `claude`; inferred when omitted.
            */
-          async function attachCustody(sessionId, autonomy, projectId) {
+          async function attachCustody(sessionId, autonomy, projectId, source) {
             const id = typeof sessionId === 'string' ? sessionId.trim() : ''
             if (id === '') return
+            const resolvedSource = source === 'claude' || source === 'dsh' ? source : inferSource(id)
             setActionError(null)
             setCustodyBusy(id)
             try {
               const answer = await callHost({
                 action: 'custody.attach',
                 session_id: id,
+                source: resolvedSource,
                 autonomy: autonomy === 'L2' ? 'L2' : 'L1',
                 project_id: typeof projectId === 'string' && projectId !== '' ? projectId : null,
               })
@@ -1457,17 +1531,18 @@ window.__ModuleLoader__.load({
           /**
            * Update one custody policy.
            * @param sessionId - Session identity.
-           * @param autonomy - L1 or L2.
+           * @param patch - `{autonomy?, notify?}`.
            */
-          async function updateCustody(sessionId, autonomy) {
+          async function updateCustody(sessionId, patch) {
             setActionError(null)
             setCustodyBusy(sessionId)
+            const payload = { action: 'custody.update', session_id: sessionId }
+            if (patch !== null && typeof patch === 'object') {
+              if (patch.autonomy !== undefined) payload.autonomy = patch.autonomy === 'L2' ? 'L2' : 'L1'
+              if (patch.notify !== undefined) payload.notify = patch.notify === true
+            }
             try {
-              const answer = await callHost({
-                action: 'custody.update',
-                session_id: sessionId,
-                autonomy: autonomy === 'L2' ? 'L2' : 'L1',
-              })
+              const answer = await callHost(payload)
               if (answer !== null && typeof answer === 'object' && answer.ok === true) {
                 await load()
               } else {
@@ -1534,10 +1609,12 @@ window.__ModuleLoader__.load({
           function custodyRow(entry) {
             const id = entry.session_id
             const busy = custodyBusy === id
+            const isClaude = entry.source === 'claude'
             const autonomy = entry.autonomy === 'L2' ? 'L2' : 'L1'
             const project = typeof entry.project_id === 'string' && entry.project_id !== ''
               ? entry.project_id
               : tr('custodyUnregistered')
+            const sourceText = isClaude ? `${tr('custodySource')}: ${tr('custodySourceClaude')} · ` : ''
             return h('div', { key: id, className: 'dsh-portfolio-custody-row' },
               h('div', { className: 'dsh-portfolio-custody-main' },
                 h('div', {
@@ -1545,16 +1622,24 @@ window.__ModuleLoader__.load({
                   title: sessionTitleOf(id),
                 }, sessionTitleOf(id)),
                 h('div', { className: 'dsh-portfolio-custody-meta' },
-                  `${tr('custodyProject')}: ${project} · ${tr('updatedAt', { time: formatTime(entry.updated_at, locale) })}`)),
+                  `${sourceText}${tr('custodyProject')}: ${project} · ${tr('updatedAt', { time: formatTime(entry.updated_at, locale) })}`)),
               h('select', {
                 className: 'dsh-portfolio-select',
                 value: autonomy,
                 disabled: busy,
                 'aria-label': tr('custodyAutonomy'),
-                onChange: event => void updateCustody(id, event.target.value),
+                onChange: event => void updateCustody(id, { autonomy: event.target.value }),
               },
-              h('option', { value: 'L1' }, tr('custodyL1')),
-              h('option', { value: 'L2' }, tr('custodyL2'))),
+              h('option', { value: 'L1' }, isClaude ? tr('claudeL1') : tr('custodyL1')),
+              h('option', { value: 'L2' }, isClaude ? tr('claudeL2') : tr('custodyL2'))),
+              h('label', { className: 'dsh-portfolio-custody-notify' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: entry.notify !== false,
+                  disabled: busy,
+                  onChange: event => void updateCustody(id, { notify: event.target.checked }),
+                }),
+                tr('custodyNotify')),
               h('button', {
                 type: 'button',
                 className: 'dsh-portfolio-btn dsh-portfolio-btn-outline',
@@ -1566,13 +1651,15 @@ window.__ModuleLoader__.load({
           /** @returns the custody tab content. */
           function custodyView() {
             const canAttach = custodyInput.trim() !== '' && custodyBusy === null
+            const inputSource = inferSource(custodyInput.trim())
+            const inputClaude = inputSource === 'claude'
             return h('div', { className: 'dsh-portfolio-custody' },
               h('p', { className: 'dsh-portfolio-custody-hint' }, tr('custodyHint')),
               h('form', {
                 className: 'dsh-portfolio-custody-form',
                 onSubmit: event => {
                   event.preventDefault()
-                  if (canAttach) void attachCustody(custodyInput, custodyAutonomy)
+                  if (canAttach) void attachCustody(custodyInput, inputClaude ? 'L1' : custodyAutonomy, null, inputSource)
                 },
               },
               h('input', {
@@ -1588,13 +1675,14 @@ window.__ModuleLoader__.load({
                 'aria-label': tr('custodyAutonomy'),
                 onChange: event => setCustodyAutonomy(event.target.value),
               },
-              h('option', { value: 'L1' }, tr('custodyL1')),
-              h('option', { value: 'L2' }, tr('custodyL2'))),
+              h('option', { value: 'L1' }, inputClaude ? tr('claudeL1') : tr('custodyL1')),
+              h('option', { value: 'L2' }, inputClaude ? tr('claudeL2') : tr('custodyL2'))),
               h('button', {
                 type: 'submit',
                 className: 'dsh-portfolio-btn dsh-portfolio-btn-outline',
                 disabled: !canAttach,
               }, custodyBusy === custodyInput.trim() ? tr('custodyAttaching') : tr('custodyAttach'))),
+              inputClaude ? h('p', { className: 'dsh-portfolio-custody-hint' }, tr('claudeWritebackHint')) : null,
               custodyEntries.length === 0
                 ? h('div', { className: 'dsh-portfolio-empty' }, tr('custodyEmpty'))
                 : h('div', { className: 'dsh-portfolio-rows' }, ...custodyEntries.map(custodyRow)),
@@ -1606,6 +1694,86 @@ window.__ModuleLoader__.load({
                     ...custodyLog.slice(0, 10).map((row, index) => h('li', {
                       key: `${String(row.ts ?? '')}-${String(index)}`,
                     }, custodyActionLabel(row))))))
+          }
+
+          /**
+           * @param event - active Claude event.
+           * @returns its localized kind label.
+           */
+          function claudeKindLabel(event) {
+            if (event.type === 'question') return tr('claudeQuestion')
+            if (event.type === 'plan') return tr('claudePlan')
+            if (event.type === 'permission') return tr('claudePermission')
+            return tr('claudeNotification')
+          }
+
+          /**
+           * @param event - active Claude event.
+           * @returns one read-only inbox row.
+           */
+          function claudeEventRow(event) {
+            const sessionId = event.session_id
+            const entry = custodyById.get(sessionId)
+            const project = projectForPath(event.cwd, projectList)
+            const title = baseName(event.cwd) || (project.projectName ?? '') || sessionId
+            const questions = Array.isArray(event.questions) ? event.questions : []
+            const detail = event.type === 'question' && questions.length > 0
+              ? questions.map(question => (typeof question.question === 'string' ? question.question : ''))
+                .filter(Boolean).join(' · ')
+              : event.type === 'plan' && typeof event.plan === 'string'
+                ? event.plan.slice(0, 300)
+                : typeof event.message === 'string' ? event.message : ''
+            const options = event.type === 'question'
+              ? questions
+                .flatMap(question => (Array.isArray(question.options)
+                  ? question.options.map(option => (typeof option.label === 'string' ? option.label : ''))
+                  : []))
+                .filter(Boolean)
+                .slice(0, 8)
+              : []
+            const busy = custodyBusy === sessionId
+            const timestamp = Number.isFinite(event.ts) ? new Date(event.ts).toISOString() : ''
+            return h('div', { key: event.id, className: 'dsh-portfolio-claude-row' },
+              h('div', { className: 'dsh-portfolio-claude-main' },
+                h('div', { className: 'dsh-portfolio-claude-head' },
+                  h('span', {
+                    className: `dsh-portfolio-badge dsh-portfolio-claude-${String(event.type)}`,
+                  }, claudeKindLabel(event)),
+                  timestamp === ''
+                    ? null
+                    : h('span', { className: 'dsh-portfolio-claude-time' }, formatTime(timestamp, locale))),
+                h('div', { className: 'dsh-portfolio-claude-title' }, title),
+                detail === '' ? null : h('div', { className: 'dsh-portfolio-claude-detail' }, detail),
+                options.length === 0
+                  ? null
+                  : h('div', { className: 'dsh-portfolio-claude-options' },
+                    tr('claudeOptions', { options: options.join(' / ') })),
+                h('div', { className: 'dsh-portfolio-claude-meta' },
+                  `${sessionId}${project.projectName !== null ? ` · ${project.projectName}` : ''}`)),
+              h('div', { className: 'dsh-portfolio-claude-actions' },
+                entry !== undefined
+                  ? h('span', { className: 'dsh-portfolio-badge' },
+                    entry.autonomy === 'L2' ? tr('claudeL2') : tr('claudeL1'))
+                  : h('button', {
+                    type: 'button',
+                    className: 'dsh-portfolio-btn dsh-portfolio-btn-outline',
+                    disabled: busy,
+                    onClick: () => void attachCustody(sessionId, 'L1', project.projectId, 'claude'),
+                  }, busy ? tr('custodyAttaching') : tr('claudeAttach'))))
+          }
+
+          /** @returns the read-only Claude Code tab content. */
+          function claudeView() {
+            if (claudeError !== null) {
+              return h('div', { className: 'dsh-portfolio-empty' },
+                tr('claudeError', { message: claudeError }))
+            }
+            return h('div', { className: 'dsh-portfolio-claude' },
+              h('p', { className: 'dsh-portfolio-claude-hint' }, tr('claudeHint')),
+              claudeEvents.length === 0
+                ? h('div', { className: 'dsh-portfolio-empty' }, tr('claudeEmpty'))
+                : h('div', { className: 'dsh-portfolio-claude-list' },
+                  ...claudeEvents.map(claudeEventRow)))
           }
 
           /**
@@ -1629,7 +1797,9 @@ window.__ModuleLoader__.load({
               }, attentionKindLabel(item.kind)),
               custodyEntry !== undefined
                 ? h('span', { className: 'dsh-portfolio-badge' },
-                  `${tr('custodyAttached')} · ${custodyEntry.autonomy}`)
+                  custodyEntry.source === 'claude'
+                    ? (custodyEntry.autonomy === 'L2' ? tr('claudeL2') : tr('claudeL1'))
+                    : `${tr('custodyAttached')} · ${custodyEntry.autonomy}`)
                 : null,
               h('span', { className: 'dsh-portfolio-attention-main' },
                 h('span', {
@@ -1692,6 +1862,7 @@ window.__ModuleLoader__.load({
           function tabLabel(key) {
             if (key === 'batch') return tr('tabBatch', { count: batchCards.length })
             if (key === 'open') return tr('tabOpen', { count: pendingCount })
+            if (key === 'claude') return tr('tabClaude', { count: claudeEvents.length })
             if (key === 'custody') return tr('tabCustody', { count: custodyEntries.length })
             return tr('tabHistory')
           }
@@ -1703,7 +1874,7 @@ window.__ModuleLoader__.load({
           function onTabKeyDown(event) {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
             event.preventDefault()
-            const order = ['batch', 'open', 'history', 'custody']
+            const order = ['batch', 'open', 'history', 'claude', 'custody']
             const index = order.indexOf(tab)
             const next = order[(index + (event.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]
             setTab(next)
@@ -1726,7 +1897,9 @@ window.__ModuleLoader__.load({
             ? batchView()
             : tab === 'open'
               ? openView()
-              : tab === 'history' ? historyView() : custodyView()
+              : tab === 'history'
+                ? historyView()
+                : tab === 'claude' ? claudeView() : custodyView()
 
           return h('div', { className: 'dsh-portfolio-page' },
             h('style', null, STYLES),
@@ -1767,7 +1940,7 @@ window.__ModuleLoader__.load({
                 'aria-label': tr('tabsLabel'),
                 onKeyDown: onTabKeyDown,
               },
-              ...['batch', 'open', 'history', 'custody'].map(key => h('button', {
+              ...['batch', 'open', 'history', 'claude', 'custody'].map(key => h('button', {
                 key,
                 type: 'button',
                 role: 'tab',

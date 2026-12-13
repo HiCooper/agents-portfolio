@@ -142,4 +142,4 @@ INSERT OR IGNORE INTO meta(key, value) VALUES
   ('owner', 'xuean'),
   ('timezone', 'Asia/Shanghai'),
   ('focus_until', ''),
-  ('config_json', '{"touchpoints_per_day":5,"decision_windows":4,"audit_windows":1,"window_times":["09:30","11:30","14:00","16:00","17:30"],"max_cards_per_window":3,"target_cards_per_window":[1,2],"max_active_projects":3,"max_l1_projects":1,"reserve_windows":1,"review_cadence":"weekly"}');
+  ('config_json', '{"touchpoints_per_day":5,"decision_windows":4,"audit_windows":1,"window_times":["09:30","11:30","14:00","16:00","17:30"],"max_cards_per_window":3,"target_cards_per_window":[1,2],"max_active_projects":3,"max_l1_projects":1,"reserve_windows":1,"due_lead_hours":4,"review_cadence":"weekly"}');

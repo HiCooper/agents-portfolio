@@ -46,13 +46,13 @@
 ## 历史决策
 
 - 2026-12-12：SQLite 作为单一事实源；YAML 仅用于导出快照
-- 2026-12-12：`cs` 是确定性 CLI；幕僚长 LLM 用 `/portfolio` skill 调 `cs`
+- 2026-12-12：`cs` 是确定性 CLI；船长 LLM 用 `/portfolio` skill 调 `cs`
 - 2026-12-12：默认动作 v0 只记录不执行
 - 2026-12-12：demo 种子 3 个项目（A L3 / B L2 / C L1）
 - 2026-12-12：report 严格校验 summary/rationale/confidence/execute_at；失败整单回滚
 - 2026-12-12：demo deadline 相对 now（+2h/+5h）；纯 demo 的 audit 标 is_demo=1，可被 reset 清理
 - 2026-12-12：窗口计数只认 `decisions.batch_id` 指向的批；重规划从旧 planned 批移除卡片，空批标 skipped
-- 2026-12-12：`/portfolio` skill 作为幕僚长 facade；install/uninstall/status 已包含 portfolio
+- 2026-12-12：`/portfolio` skill 作为船长 facade；install/uninstall/status 已包含 portfolio
 - 2026-12-12：项目生命周期 active-only WIP；`update/pause/resume`；demo 不占真实名额；planner 只取 active
 - 2026-12-12：`/portfolio new` onboarding；只创建项目容器（目录/project.json/CLAUDE.md/.team/knowledge），不写业务代码/任务卡
 - 2026-12-12：team-mode portfolio checkpoints；`.team/portfolio.json` 标记；agent 上报，人只拍板

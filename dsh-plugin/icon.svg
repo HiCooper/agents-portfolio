@@ -1,0 +1,15 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="7" y="8" width="22" height="20" rx="5" fill="url(#portfolio-panel)" />
+  <path d="M12 14.5H24M12 19H21M12 23.5H18" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+  <circle cx="26.2" cy="11.2" r="3.2" fill="url(#portfolio-spark)" />
+  <defs>
+    <linearGradient id="portfolio-panel" x1="9" y1="9" x2="28" y2="27" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8FC1F7" />
+      <stop offset="1" stop-color="#4055D8" />
+    </linearGradient>
+    <linearGradient id="portfolio-spark" x1="24" y1="9" x2="29" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFD66B" />
+      <stop offset="1" stop-color="#F09A2E" />
+    </linearGradient>
+  </defs>
+</svg>

@@ -15,7 +15,7 @@ V1 改为：**决策为中心，质量优先，渐进授权。**
 4. **提醒是异常机制，不是节拍器**  
    只在决策临近截止/已逾期/高影响/P0/审计到期时提醒；不再按 5 个固定窗口叫人。
 
-## M1 — 决策质量基线（进行中）
+## M1 — 决策质量基线（已完成，2026-12-13）
 
 **目标**：先把“决策好不好”变成可记录、可统计、可校准的数据，再谈自动接管。
 
@@ -36,16 +36,35 @@ V1 改为：**决策为中心，质量优先，渐进授权。**
 - 提醒只在有截止/逾期/P0/审计到期时出现；quiet 不打扰。
 - R3 永远人工；本阶段不自动执行任何决策。
 
+实现：
+
+- migration 002 自动升级旧库（`class` 缺省 `general`、`outcome_json` 为空）；`init` 与任意 `cs` 命令都会应用待迁移脚本。
+- `cs outcome` 记录/覆盖结果并写 event；`cs calibration` 输出 overall/classes/confidence_buckets，无样本时 accuracy 为 null；`GET /api/calibration` 只读。
+- `cs due`/`cs notify` 改为 deadline 临近、逾期、P0、审计到期驱动，稳定 `notify_key`，文案不再出现“未到决策窗口”。
+- `doctor` 移除 `windows_used > decision_windows` warning，不新增每日配额判断；人类输出改为队列/原因表达，不再展示窗口/预算；更新已有卡时 class 缺省保留、显式值覆盖；calibration 增加 rework_rate；102 tests（30 单元 + 72 集成）。
+
 ## M2 — agent 驱动上报（已完成，2026-12-13）
 
 `cs checkpoint`、`cs agent start|finish|list`、doctor 残留检查；team-mode/onboarding 已切到 checkpoint（状态/agents）+ report（决策卡）。91 tests。
 
-## M3 — 真实项目闭环
+## M3 — 真实项目闭环 + 会话发现（已完成，2026-12-13）
 
 - 项目 workspace/session（DSH 命令打开），从已有 repo onboarding。
 - 决策 backlog：当前批 + 全部 open + 历史；不再被“当前批”隐藏。
 - 决策结果回链：done 时关联任务、证据、PR/commit。
-- 项目详情：决策时间线、最近验证、真实智能体活动。
+- 项目详情：现有独立 cockpit 保留项目/智能体视图；M3 不再扩展它，时间线与最近验证通过 backlog/历史查看。
+- DSH 插件：左侧“船长”菜单 + 主内容区页面，当前批/全部待决策/历史；独立 cockpit 不再扩展。
+
+实现：
+
+- migration 003 增加 `projects.workspace`；迁移器改为按版本逐条应用（001→002→003），`init`/`open` 都升级，事务 + `meta.schema_version` 守护，重复执行幂等；旧项目 `workspace=NULL`，`doctor` 期望 schema 3，`export` 从 meta 读取版本。
+- `cs project add/update --workspace`（也接受 project JSON）只接受已存在的绝对目录，存 canonical 路径；`update` 缺省保留、`--workspace ""`/`"workspace": null` 清空；`list/show/today/export` 带出 `workspace`；不创建目录、不 git init。
+- `cs open <id> [--exec]`：默认打印 `cd '<workspace>' && dsh web`（单引号转义）；`--exec` 以 workspace 为 cwd spawn `dsh web` 后立即返回，`CS_DSH_BIN` 为测试 seam；缺失 workspace/executable 明确报错。
+- `cs backlog` / `GET /api/backlog`：open+deferred 全量（active 项目）、history（decided/expired/cancelled，非 archived，默认 20，limit 1..=100）；排序、counts、project_name/status/workspace；只读，非法参数 400。
+- `cs outcome` 增加 `--task/--pr/--commit/--link`（repeatable，最多 20），写入 `outcome.artifacts`；旧 outcome 无 artifacts 仍可读取；`decisions/backlog` 原样带出。
+- 测试：110 tests（31 单元 + 79 集成），覆盖 2→3 迁移与幂等、workspace 校验、open print/exec（stub 验证 cwd/参数/不阻塞）、backlog 过滤/limit/只读、artifacts、API。
+- `dsh-plugin/`：`@local/portfolio`，DSH 左侧菜单 + `main` 主页面；Host `POST /api/portfolio` 调 `cs`；当前批/全部待决策/历史、非当前批卡拍板、延期、R3 二次确认、历史 artifacts；`portfolio-test` profile 用 CDP 走查，390px/暗色/console 0 error。已 link 到 `web` profile，重启 DSH 后生效。
+- M3.1 会话发现：插件 apply 级扫描 DSH `pendingInput`（approval/question/other），页面「需要你处理的会话」+ 侧栏红点；按 workspace 映射项目，点击 `uiWorkspace.openSession` 回到原会话；不读正文、不自动回答/审批；纯函数 5 tests + Playwright 空态/390px/console 0 error。
 
 ## M4 — 小决策渐进授权
 

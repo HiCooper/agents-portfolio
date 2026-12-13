@@ -11,6 +11,17 @@ pub const PROJECT_STATUSES: [&str; 4] = ["active", "paused", "queued", "archived
 pub const PHASES: [&str; 4] = ["new", "active", "mature", "maintenance"];
 pub const AUTONOMY_LEVELS: [&str; 5] = ["L0", "L1", "L2", "L3", "L4"];
 pub const DECISION_TYPES: [&str; 5] = ["approve", "choose", "prioritize", "accept_risk", "review"];
+pub const DECISION_CLASSES: [&str; 9] = [
+    "general",
+    "local_code",
+    "tests_docs",
+    "dep_patch",
+    "dev_config",
+    "architecture",
+    "schema",
+    "external",
+    "production",
+];
 pub const PRIORITIES: [&str; 4] = ["P0", "P1", "P2", "P3"];
 pub const IMPACTS: [&str; 4] = ["low", "medium", "high", "critical"];
 pub const REVERSIBILITY: [&str; 3] = ["reversible", "costly", "irreversible"];
@@ -84,6 +95,10 @@ pub struct DecisionInput {
     pub question: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// `None` means the field was omitted. Inserts default to `general`;
+    /// updates keep the existing class unless a value is supplied explicitly.
+    #[serde(default)]
+    pub class: Option<String>,
     pub priority: String,
     pub impact: String,
     pub reversibility: String,
@@ -105,6 +120,10 @@ pub struct DecisionInput {
 }
 
 impl DecisionInput {
+    pub fn effective_class(&self) -> &str {
+        self.class.as_deref().unwrap_or("general")
+    }
+
     pub fn options_json(&self) -> String {
         serde_json::to_string(&self.options).unwrap_or_else(|_| "[]".to_string())
     }
@@ -185,6 +204,11 @@ pub fn validate_decision(decision: &DecisionInput) -> Result<()> {
     non_empty(&decision.title, &format!("{prefix}: title"))?;
     non_empty(&decision.question, &format!("{prefix}: question"))?;
     one_of(&decision.kind, &DECISION_TYPES, &format!("{prefix}: type"))?;
+    one_of(
+        decision.effective_class(),
+        &DECISION_CLASSES,
+        &format!("{prefix}: class"),
+    )?;
     one_of(
         &decision.priority,
         &PRIORITIES,
@@ -327,6 +351,7 @@ pub fn project_from_row(row: &Row<'_>) -> SqlResult<Value> {
         "metrics": get_json("metrics_json")?,
         "memory": get_json("memory_json")?,
         "is_demo": row.get::<_, i64>("is_demo")? == 1,
+        "workspace": row.get::<_, Option<String>>("workspace")?,
         "created_at": row.get::<_, String>("created_at")?,
         "updated_at": row.get::<_, String>("updated_at")?,
     }))
@@ -338,12 +363,14 @@ pub fn decision_from_row(row: &Row<'_>) -> SqlResult<Value> {
         Ok(parse_json_column(&raw))
     };
     let decided: Option<String> = row.get("decided_json")?;
+    let outcome: Option<String> = row.get("outcome_json")?;
     Ok(json!({
         "id": row.get::<_, String>("id")?,
         "project_id": row.get::<_, String>("project_id")?,
         "title": row.get::<_, String>("title")?,
         "question": row.get::<_, String>("question")?,
         "type": row.get::<_, String>("type")?,
+        "class": row.get::<_, String>("class")?,
         "status": row.get::<_, String>("status")?,
         "priority": row.get::<_, String>("priority")?,
         "impact": row.get::<_, String>("impact")?,
@@ -361,6 +388,7 @@ pub fn decision_from_row(row: &Row<'_>) -> SqlResult<Value> {
         "evidence": get_json("evidence_json")?,
         "default_action": get_json("default_action_json")?,
         "decided": decided.map(|raw| parse_json_column(&raw)),
+        "outcome": outcome.map(|raw| parse_json_column(&raw)),
         "links": get_json("links_json")?,
         "display": get_json("display_json")?,
         "is_demo": row.get::<_, i64>("is_demo")? == 1,

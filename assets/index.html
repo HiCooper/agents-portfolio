@@ -877,11 +877,11 @@
   <header class="app-header">
     <h1 class="brand">组合驾驶舱</h1>
     <span class="header-date num" id="header-date">—</span>
-    <div class="kpis" aria-label="今日节奏">
-      <span class="kpi"><span class="kpi-k">决策窗</span><span class="kpi-v num" id="kpi-windows">—</span></span>
-      <span class="kpi"><span class="kpi-k">今日卡片</span><span class="kpi-v num" id="kpi-cards">—</span></span>
-      <span class="kpi"><span class="kpi-k">预算</span><span class="kpi-v" id="kpi-budget">—</span></span>
+    <div class="kpis" aria-label="决策概览">
+      <span class="kpi"><span class="kpi-k">待决策</span><span class="kpi-v num" id="kpi-open">—</span></span>
+      <span class="kpi"><span class="kpi-k">已决策</span><span class="kpi-v num" id="kpi-decided">—</span></span>
       <span class="kpi"><span class="kpi-k">当前批</span><span class="kpi-v num" id="kpi-batch">—</span></span>
+      <span class="kpi"><span class="kpi-k">到期</span><span class="kpi-v num" id="kpi-due">—</span></span>
     </div>
     <span class="stamp" id="stamp">加载中…</span>
     <div class="header-actions">
@@ -934,18 +934,21 @@
   const impactZh = { low: "低", medium: "中", high: "高", critical: "严重" };
   const reversibilityZh = { reversible: "可逆", costly: "代价高", irreversible: "不可逆" };
   const riskZh = { R0: "只读", R1: "本地可逆", R2: "共享/外发", R3: "不可逆/生产" };
+  const classZh = { general: "综合", local_code: "本地代码", tests_docs: "测试文档", dep_patch: "依赖补丁", dev_config: "开发配置", architecture: "架构", schema: "数据模型", external: "对外", production: "生产" };
   const severityMap = { high: { label: "高", cls: "is-high", rank: 0 }, medium: { label: "中", cls: "is-med", rank: 1 }, low: { label: "低", cls: "is-low", rank: 2 } };
-  const budgetZh = { ok: "正常", tight: "紧张", over: "超支" };
-  const budgetClass = { ok: "is-ok-text", tight: "is-warn-text", over: "is-danger-text" };
   const evidenceTypeZh = { command: "命令", test: "测试", file: "文件", screenshot: "截图", metric: "指标", review: "评审", external: "外部", benchmark: "基准", doc: "文档" };
 
   const state = {
     today: null,
     audit: null,
     doctor: null,
+    due: null,
+    calibration: null,
     todayError: null,
     auditError: null,
     doctorError: null,
+    dueError: null,
+    calibrationError: null,
     postError: null,
     lastRefresh: null,
     selectedId: null,
@@ -1021,8 +1024,40 @@
   function zh(map, value, fallback) {
     return (value && map[value]) || fallback || "未知";
   }
-  function windowZh(value) {
-    return value === "next" ? "下一窗口" : (value || "下一窗口");
+  function classLabel(value) {
+    if (!value) return classZh.general;
+    return classZh[value] || value;
+  }
+  function countText(value) {
+    return typeof value === "number" ? String(value) : "—";
+  }
+  function openDecisionCount() {
+    if (state.audit && state.audit.counts && typeof state.audit.counts.open_decisions === "number") {
+      return state.audit.counts.open_decisions;
+    }
+    if (state.today && Array.isArray(state.today.projects)) {
+      return state.today.projects.reduce((sum, project) => sum + (typeof project.open_decisions === "number" ? project.open_decisions : 0), 0);
+    }
+    return null;
+  }
+  function decidedTodayCount() {
+    if (state.audit && state.audit.counts && typeof state.audit.counts.decided_today === "number") {
+      return state.audit.counts.decided_today;
+    }
+    return null;
+  }
+  function dueDecisionCount() {
+    if (state.dueError || !state.due || typeof state.due.due_decisions !== "number") return null;
+    return state.due.due_decisions;
+  }
+  function calibrationRate(key) {
+    if (state.calibrationError || !state.calibration) return "—";
+    const overall = state.calibration.overall;
+    if (!overall || !(key in overall)) return "—";
+    const value = overall[key];
+    if (value === null || value === undefined) return "暂无样本";
+    if (typeof value !== "number") return "—";
+    return Math.round(value * 100) + "%";
   }
   function deadlineText(decision) {
     const date = parseDate(decision.deadline);
@@ -1221,19 +1256,16 @@
   }
   function renderHeader() {
     const today = state.today;
-    const attention = (today && today.attention) || {};
-    const config = (today && today.config) || {};
-    const planned = config.decision_windows || attention.windows_planned || 0;
-    const budget = attention.budget_status || (state.audit && state.audit.attention && state.audit.attention.budget_status) || "ok";
     byId("header-date").textContent = (today && today.date) || (state.audit && state.audit.date) || "—";
-    byId("kpi-windows").textContent = (attention.windows_used || 0) + "/" + planned;
-    byId("kpi-cards").textContent = String(attention.cards_used || 0);
-    const budgetNode = byId("kpi-budget");
-    budgetNode.textContent = zh(budgetZh, budget, "正常");
-    budgetNode.className = "kpi-v " + (budgetClass[budget] || "is-ok-text");
+    byId("kpi-open").textContent = countText(openDecisionCount());
+    byId("kpi-decided").textContent = countText(decidedTodayCount());
     const cards = ((today && today.next_batch && today.next_batch.decisions) || []).length;
-    byId("kpi-batch").textContent = cards ? cards + " 张" : "—";
-    byId("refresh-btn").disabled = !!state.busyDecisionId || state.busyAudit;
+    byId("kpi-batch").textContent = today ? (cards ? cards + " 张" : "无") : "—";
+    const dueNode = byId("kpi-due");
+    dueNode.textContent = countText(dueDecisionCount());
+    const overdue = state.due && typeof state.due.overdue === "number" ? state.due.overdue : 0;
+    dueNode.className = "kpi-v num" + (overdue > 0 ? " is-danger-text" : "");
+    byId("refresh-btn").disabled = !!state.busyDecisionId || !!state.busyAudit;
     updateStamp();
   }
   function bannerBase(node, tone) {
@@ -1599,17 +1631,12 @@
       el("span", "eyebrow", "当前批"),
       el("span", "batch-id", batch.id || "预览批次"),
       el("span", "sep", "·"),
-      el("span", "", windowZh(batch.window)),
-      el("span", "sep", "·"),
-      el("span", "mono", (batch.project_ids || []).join(", ") || "—"),
-      el("span", "sep", "·"),
       el("span", "", decisions.length + " 张卡"),
+      el("span", "sep", "·"),
+      el("span", "", "按截止/影响排序"),
       el("span", "grow"),
       el("span", "", "一次处理一张")
     );
-    if (decisions.length > 3) {
-      append(head, el("span", "sep", "·"), el("span", "is-warn-text", "超出预期上限"));
-    }
     decisions.forEach((decision) => cards.appendChild(decisionCard(decision)));
   }
   function skeletonCard() {
@@ -1653,6 +1680,8 @@
     } else {
       meta.appendChild(el("span", "risk-tag", (decision.risk_class || "—") + " " + zh(riskZh, decision.risk_class, "")));
     }
+    dot(meta);
+    meta.appendChild(el("span", "risk-tag", "类别 " + classLabel(decision.class)));
     dot(meta);
     meta.appendChild(el("span", "mono", decision.id || "—"));
     dot(meta);
@@ -2012,6 +2041,17 @@
     item.appendChild(el("span", "audit-v " + (className || ""), value));
     return item;
   }
+  function appendAuditMetrics(body, counts) {
+    const decided = typeof counts.decided_today === "number" ? counts.decided_today : decidedTodayCount();
+    const deferred = typeof counts.deferred_today === "number" ? counts.deferred_today : null;
+    const overdue = state.due && typeof state.due.overdue === "number" && state.due.overdue > 0;
+    body.appendChild(auditItem("待决策", countText(openDecisionCount())));
+    body.appendChild(auditItem("已决策", countText(decided)));
+    body.appendChild(auditItem("已延期", countText(deferred)));
+    body.appendChild(auditItem("到期", countText(dueDecisionCount()), overdue ? "is-danger-text" : ""));
+    body.appendChild(auditItem("推荐准确率", calibrationRate("accuracy")));
+    body.appendChild(auditItem("推翻率", calibrationRate("override_rate")));
+  }
   function renderAudit() {
     const body = byId("audit-body");
     const toggle = byId("audit-toggle");
@@ -2019,20 +2059,20 @@
     clear(body);
     const audit = state.audit;
     const counts = (audit && audit.counts) || {};
-    const attention = (audit && audit.attention) || (state.today && state.today.attention) || {};
     const date = (state.today && state.today.date) || (audit && audit.date) || "—";
-    const planned = (state.today && state.today.config && state.today.config.decision_windows) || attention.windows_planned || 0;
-    const open = typeof counts.open_decisions === "number" ? counts.open_decisions : 0;
+    const openCount = openDecisionCount();
 
     toggle.setAttribute("aria-expanded", state.auditExpanded ? "true" : "false");
-    let toggleText = "审计 · 待决策 " + open + " · 窗口 " + (attention.windows_used || 0) + "/" + planned;
-    if (state.auditError) toggleText = "审计 · 状态未知";
-    else if (audit && audit.closed) toggleText = "审计 · 已关闭";
+    let toggleText = "审计 · 待决策 " + countText(openCount);
+    if (state.auditError && openCount === null) toggleText = "审计 · 状态未知";
+    else if (audit && audit.closed) toggleText += " · 已关闭";
     byId("audit-toggle-text").textContent = toggleText;
     bar.classList.toggle("is-collapsed", !state.auditExpanded);
 
     if (state.auditError) {
       append(body, el("span", "audit-lead", "审计状态未知"));
+      appendAuditMetrics(body, {});
+      body.appendChild(el("span", "grow"));
       const retry = el("button", "btn btn-ghost btn-sm", "重试");
       retry.type = "button";
       retry.addEventListener("click", () => refreshAll());
@@ -2052,6 +2092,8 @@
     const lead = el("span", "audit-lead");
     append(lead, "审计 ", el("span", "num", date));
     body.appendChild(lead);
+    appendAuditMetrics(body, counts);
+    body.appendChild(el("span", "grow"));
 
     if (audit.closed) {
       const closed = audit.audit || {};
@@ -2060,15 +2102,6 @@
       if (summary) body.appendChild(el("span", "audit-summary", summary));
       return;
     }
-
-    body.appendChild(auditItem("待决策", String(open)));
-    body.appendChild(auditItem("已决策", String(counts.decided_today || 0)));
-    body.appendChild(auditItem("已延期", String(counts.deferred_today || 0)));
-    body.appendChild(auditItem("窗口", (attention.windows_used || 0) + "/" + planned, "num"));
-    body.appendChild(auditItem("卡片", String(attention.cards_used || 0)));
-    const budget = attention.budget_status || "ok";
-    body.appendChild(auditItem("预算", zh(budgetZh, budget, "正常"), budgetClass[budget] || ""));
-    body.appendChild(el("span", "grow"));
 
     const close = el("button", "btn btn-danger-ghost", "关闭审计");
     close.type = "button";
@@ -2293,7 +2326,13 @@
     const focusSpec = captureFocus();
     state.refreshing = true;
     renderHeader();
-    const results = await Promise.allSettled([getJSON("/api/today"), getJSON("/api/audit"), getDoctor()]);
+    const results = await Promise.allSettled([
+      getJSON("/api/today"),
+      getJSON("/api/audit"),
+      getDoctor(),
+      getJSON("/api/due"),
+      getJSON("/api/calibration")
+    ]);
     let todayOk = false;
     if (results[0].status === "fulfilled") {
       state.today = results[0].value;
@@ -2315,6 +2354,20 @@
       state.doctorError = null;
     } else {
       state.doctorError = results[2].reason;
+    }
+    if (results[3].status === "fulfilled") {
+      state.due = results[3].value;
+      state.dueError = null;
+    } else {
+      state.due = null;
+      state.dueError = results[3].reason;
+    }
+    if (results[4].status === "fulfilled") {
+      state.calibration = results[4].value;
+      state.calibrationError = null;
+    } else {
+      state.calibration = null;
+      state.calibrationError = results[4].reason;
     }
     if (todayOk) state.postError = null;
     state.refreshing = false;

@@ -109,6 +109,50 @@ pub enum Command {
         #[arg(long)]
         note: Option<String>,
     },
+    /// Record the observed outcome of a decided card
+    Outcome {
+        decision_id: String,
+        #[arg(long, value_name = "success|failure|partial|reverted")]
+        status: String,
+        #[arg(long, value_name = "TEXT")]
+        evidence: String,
+        #[arg(long, value_name = "yes|no|unknown")]
+        correct: Option<String>,
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
+        /// Artefact reference, e.g. task id
+        #[arg(long, value_name = "REF")]
+        task: Option<String>,
+        /// Pull/merge request URL
+        #[arg(long, value_name = "URL")]
+        pr: Option<String>,
+        /// Commit SHA
+        #[arg(long, value_name = "SHA")]
+        commit: Option<String>,
+        /// Repeatable supporting link (max 20)
+        #[arg(long = "link", value_name = "URL")]
+        link: Vec<String>,
+    },
+    /// List all open/deferred decisions plus recent history (read-only)
+    Backlog {
+        #[arg(long, value_name = "PROJECT_ID")]
+        project: Option<String>,
+        /// History rows to return (1..=100, default 20)
+        #[arg(long, value_name = "N", default_value_t = 20)]
+        limit: i64,
+    },
+    /// Print (or start) the DSH web session for a project workspace
+    Open {
+        project_id: String,
+        /// Spawn `dsh web` in the workspace instead of only printing the command
+        #[arg(long)]
+        exec: bool,
+    },
+    /// Calibration: accuracy and override rate by class and confidence bucket
+    Calibration {
+        #[arg(long, value_name = "PROJECT_ID")]
+        project: Option<String>,
+    },
     /// Defer a decision until a timestamp
     Defer {
         decision_id: String,
@@ -165,6 +209,9 @@ pub enum ProjectCommand {
         phase: Option<String>,
         #[arg(long, value_name = "L0..L4")]
         autonomy: Option<String>,
+        /// Existing absolute directory used as the project workspace
+        #[arg(long, value_name = "ABS_PATH")]
+        workspace: Option<PathBuf>,
         /// Optional JSON file with extra project fields
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
@@ -182,6 +229,9 @@ pub enum ProjectCommand {
         autonomy: Option<String>,
         #[arg(long, value_name = "active|paused|queued|archived")]
         status: Option<String>,
+        /// Set to an existing absolute directory; an empty string clears it
+        #[arg(long, value_name = "ABS_PATH")]
+        workspace: Option<String>,
         /// Optional JSON file with project fields; flags override it
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,

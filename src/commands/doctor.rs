@@ -33,8 +33,8 @@ pub fn check(conn: &Connection) -> Result<(Vec<String>, Vec<String>)> {
     let now = db::now();
 
     let version = db::get_meta(conn, "schema_version")?.unwrap_or_default();
-    if version != "1" {
-        errors.push(format!("schema_version must be 1, got {version:?}"));
+    if version != "3" {
+        errors.push(format!("schema_version must be 3, got {version:?}"));
     }
 
     let l1: i64 = conn.query_row(
@@ -388,21 +388,6 @@ pub fn check(conn: &Connection) -> Result<(Vec<String>, Vec<String>)> {
     }
 
     let date = now.date_naive().to_string();
-    let windows_used: Option<i64> = conn
-        .query_row(
-            "SELECT windows_used FROM attention_days WHERE date = ?1",
-            params![date],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let decision_windows = db::config_i64(&config, "decision_windows", 4);
-    if windows_used.unwrap_or(0) > decision_windows {
-        warnings.push(format!(
-            "today attention used {} windows; planned {decision_windows}",
-            windows_used.unwrap_or(0)
-        ));
-    }
-
     let audit_closed: Option<String> = conn
         .query_row(
             "SELECT id FROM audits WHERE date = ?1 AND type = 'daily' LIMIT 1",

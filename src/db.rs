@@ -9,6 +9,15 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, types::ValueRef
 use serde_json::{Map, Number, Value, json};
 
 pub const MIGRATION: &str = include_str!("../migrations/001_init.sql");
+pub const MIGRATION_002: &str = include_str!("../migrations/002_decision_quality.sql");
+pub const MIGRATION_003: &str = include_str!("../migrations/003_project_workspace.sql");
+
+/// Migrations applied on top of 001, in order. Each script bumps
+/// `meta.schema_version` to its target version.
+const PENDING_MIGRATIONS: [(i64, &str, &str); 2] = [
+    (2, MIGRATION_002, "migrations/002_decision_quality.sql"),
+    (3, MIGRATION_003, "migrations/003_project_workspace.sql"),
+];
 
 /// v0 pins the portfolio timezone to Asia/Shanghai (UTC+08:00, no DST).
 pub fn tz() -> FixedOffset {
@@ -64,6 +73,34 @@ fn configure(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Apply pending migrations one version at a time. Each script runs in its own
+/// transaction guarded by `meta.schema_version`, so it can never run twice or
+/// leave a half-migrated table. The loop re-reads the version after every
+/// commit, so a v1 database goes 1→2→3 in one call.
+fn apply_pending(conn: &mut Connection) -> Result<()> {
+    loop {
+        let version = get_meta(conn, "schema_version")?
+            .and_then(|raw| raw.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        let Some((target, sql, name)) = PENDING_MIGRATIONS
+            .iter()
+            .find(|(target, _, _)| version < *target)
+        else {
+            return Ok(());
+        };
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)
+            .with_context(|| format!("applying {name}"))?;
+        let applied = get_meta(&tx, "schema_version")?
+            .and_then(|raw| raw.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        if applied != *target {
+            bail!("{name} left schema_version at {applied}, expected {target}");
+        }
+        tx.commit()?;
+    }
+}
+
 /// Create (if needed) and migrate the database. Idempotent.
 pub fn init(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent()
@@ -72,15 +109,17 @@ pub fn init(path: &Path) -> Result<Connection> {
         fs::create_dir_all(parent)
             .with_context(|| format!("creating database directory {}", parent.display()))?;
     }
-    let conn =
+    let mut conn =
         Connection::open(path).with_context(|| format!("opening database {}", path.display()))?;
     configure(&conn)?;
     conn.execute_batch(MIGRATION)
         .context("applying migrations/001_init.sql")?;
+    apply_pending(&mut conn)?;
     Ok(conn)
 }
 
-/// Open an existing database; never silently creates one.
+/// Open an existing database; never silently creates one. Pending migrations are
+/// applied here too so any command upgrades an old schema before reading rows.
 pub fn open(path: &Path) -> Result<Connection> {
     if !path.exists() {
         bail!(
@@ -88,12 +127,20 @@ pub fn open(path: &Path) -> Result<Connection> {
             path.display()
         );
     }
-    let conn = Connection::open_with_flags(
+    let mut conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .with_context(|| format!("opening database {}", path.display()))?;
     configure(&conn)?;
+    let has_meta: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_meta > 0 {
+        apply_pending(&mut conn)?;
+    }
     Ok(conn)
 }
 
@@ -396,8 +443,9 @@ mod tests {
     use super::*;
 
     fn memory_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(MIGRATION).unwrap();
+        apply_pending(&mut conn).unwrap();
         conn
     }
 

@@ -65,8 +65,11 @@ pub fn build_snapshot(conn: &Connection) -> Result<Value> {
             meta.insert(key.to_string(), json!(value));
         }
     }
+    let schema_version = db::get_meta(conn, "schema_version")?
+        .and_then(|raw| raw.trim().parse::<i64>().ok())
+        .unwrap_or(3);
     Ok(json!({
-        "schema_version": 1,
+        "schema_version": schema_version,
         "generated_at": db::now_iso(),
         "meta": Value::Object(meta),
         "projects": db::query_rows_json(conn, "SELECT * FROM projects ORDER BY id")?,

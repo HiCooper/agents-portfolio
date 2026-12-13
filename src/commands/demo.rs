@@ -110,6 +110,7 @@ pub fn seed_if_clear(conn: &mut Connection) -> Result<usize> {
             "选择缓存方案",
             "Redis 还是本地缓存？",
             "choose",
+            "architecture",
             "P1",
             "high",
             "costly",
@@ -135,6 +136,7 @@ pub fn seed_if_clear(conn: &mut Connection) -> Result<usize> {
             "批准订单表迁移",
             "是否在周六凌晨执行订单表迁移？",
             "approve",
+            "production",
             "P1",
             "high",
             "costly",
@@ -161,6 +163,7 @@ pub fn seed_if_clear(conn: &mut Connection) -> Result<usize> {
             "确定重试策略",
             "固定间隔还是指数退避？",
             "choose",
+            "local_code",
             "P2",
             "medium",
             "reversible",
@@ -187,6 +190,7 @@ pub fn seed_if_clear(conn: &mut Connection) -> Result<usize> {
         title,
         question,
         kind,
+        class,
         priority,
         impact,
         reversibility,
@@ -207,9 +211,9 @@ pub fn seed_if_clear(conn: &mut Connection) -> Result<usize> {
                 reversibility, risk_class, cost_of_delay, delay_impact, created_at,
                 deadline, requested_by, decision_maker, recommendation_json,
                 options_json, evidence_json, default_action_json, links_json,
-                display_json, is_demo, updated_at
+                display_json, class, is_demo, updated_at
              ) VALUES(?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                      ?13, 'backend', 'human', ?14, ?15, ?16, ?17, '[]', ?18, 1, ?12)",
+                      ?13, 'backend', 'human', ?14, ?15, ?16, ?17, '[]', ?18, ?19, 1, ?12)",
             params![
                 id,
                 project_id,
@@ -228,7 +232,8 @@ pub fn seed_if_clear(conn: &mut Connection) -> Result<usize> {
                 options.to_string(),
                 evidence.to_string(),
                 default_action.to_string(),
-                display.to_string()
+                display.to_string(),
+                class
             ],
         )?;
     }

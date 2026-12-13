@@ -1,5 +1,7 @@
 pub mod agent;
 pub mod audit;
+pub mod backlog;
+pub mod calibration;
 pub mod checkpoint;
 pub mod decide;
 pub mod decisions;
@@ -12,6 +14,8 @@ pub mod focus;
 pub mod init;
 pub mod next;
 pub mod notify;
+pub mod open;
+pub mod outcome;
 pub mod project;
 pub mod report;
 pub mod serve;
@@ -36,6 +40,7 @@ pub fn run(cli: &Cli) -> Result<i32> {
                     goal,
                     phase,
                     autonomy,
+                    workspace,
                     file,
                 } => project::add(
                     cli,
@@ -45,6 +50,7 @@ pub fn run(cli: &Cli) -> Result<i32> {
                     goal,
                     phase.as_deref(),
                     autonomy.as_deref(),
+                    workspace.as_deref(),
                     file.as_deref(),
                 ),
                 ProjectCommand::Update {
@@ -54,6 +60,7 @@ pub fn run(cli: &Cli) -> Result<i32> {
                     phase,
                     autonomy,
                     status,
+                    workspace,
                     file,
                 } => project::update(
                     cli,
@@ -64,6 +71,7 @@ pub fn run(cli: &Cli) -> Result<i32> {
                     phase.as_deref(),
                     autonomy.as_deref(),
                     status.as_deref(),
+                    workspace.as_deref(),
                     file.as_deref(),
                 ),
                 ProjectCommand::Pause { id } => project::pause(cli, &conn, id),
@@ -137,6 +145,44 @@ pub fn run(cli: &Cli) -> Result<i32> {
         } => {
             let mut conn = db::open(&path)?;
             decide::run(cli, &mut conn, decision_id, option_id, note.as_deref())
+        }
+        Command::Outcome {
+            decision_id,
+            status,
+            evidence,
+            correct,
+            note,
+            task,
+            pr,
+            commit,
+            link,
+        } => {
+            let mut conn = db::open(&path)?;
+            outcome::run(
+                cli,
+                &mut conn,
+                decision_id,
+                status,
+                evidence,
+                correct.as_deref(),
+                note.as_deref(),
+                task.as_deref(),
+                pr.as_deref(),
+                commit.as_deref(),
+                link,
+            )
+        }
+        Command::Backlog { project, limit } => {
+            let conn = db::open(&path)?;
+            backlog::run(cli, &conn, project.as_deref(), *limit)
+        }
+        Command::Open { project_id, exec } => {
+            let conn = db::open(&path)?;
+            open::run(cli, &conn, project_id, *exec)
+        }
+        Command::Calibration { project } => {
+            let conn = db::open(&path)?;
+            calibration::run(cli, &conn, project.as_deref())
         }
         Command::Defer {
             decision_id,

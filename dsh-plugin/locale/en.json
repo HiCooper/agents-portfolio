@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Captain",
+    "description": "Adds a Captain entry to the DSH Web sidebar. Selecting it opens the What should move forward now page in the main column: current batch, every pending decision and recent history, with decide and defer actions. R3 decisions require a second confirmation. Data comes from the local portfolio cs CLI; decisions are only recorded, never executed."
+  }
+}

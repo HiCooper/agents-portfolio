@@ -73,6 +73,7 @@ pub fn run(cli: &Cli, conn: &mut Connection, peek: bool) -> Result<i32> {
             "phase": project.get("phase").cloned().unwrap_or(Value::Null),
             "autonomy": project.get("autonomy").cloned().unwrap_or(Value::Null),
             "goal": project.get("goal").cloned().unwrap_or(Value::Null),
+            "workspace": project.get("workspace").cloned().unwrap_or(Value::Null),
             "summary": state.get("summary").cloned().unwrap_or(Value::Null),
             "current_work": state.get("current_work").cloned().unwrap_or(Value::Null),
             "next_human_action": state.get("next_human_action").cloned().unwrap_or(Value::Null),

@@ -52,10 +52,19 @@ pub fn run(cli: &Cli, conn: &mut Connection, close: bool, note: Option<&str>) ->
     }
 
     let summary = note.map(str::to_string).unwrap_or_else(|| {
-        format!(
-            "Daily audit {date}: {}/{} windows used, {} cards",
-            attention.windows_used, attention.windows_planned, attention.cards_used
-        )
+        let open = counts
+            .get("open_decisions")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let decided = counts
+            .get("decided_today")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let deferred = counts
+            .get("deferred_today")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        format!("Daily audit {date}: {open} open, {decided} decided, {deferred} deferred")
     });
     let payload = json!({
         "attention": attention.to_json(),

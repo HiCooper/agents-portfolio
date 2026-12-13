@@ -66,9 +66,7 @@ pub fn window_slot(
     }
 
     let (next_window, next_date) = match passed {
-        Some(index) if index + 1 < parsed.len() => {
-            (parsed[index + 1].0.clone(), today.to_string())
-        }
+        Some(index) if index + 1 < parsed.len() => (parsed[index + 1].0.clone(), today.to_string()),
         Some(_) => (parsed[0].0.clone(), tomorrow.to_string()),
         None => (parsed[0].0.clone(), today.to_string()),
     };
@@ -100,12 +98,26 @@ pub fn window_slot(
     }
 }
 
+/// One open decision on an active project, reduced to the fields due cares about.
+struct OpenDecision {
+    id: String,
+    p0: bool,
+    /// Parsed deadline. Unparseable deadlines are ignored for due math.
+    deadline: Option<DateTime<FixedOffset>>,
+    created_at: Option<DateTime<FixedOffset>>,
+}
+
 /// Read-only due view. Never writes batches, attention, events or meta.
+///
+/// Reminders are decision-driven: overdue, due within `due_lead_hours`, P0 or an
+/// open audit. Fixed windows are still reported for compatibility but no longer
+/// gate notifications.
 pub fn compute(conn: &Connection, now: DateTime<FixedOffset>) -> Result<Value> {
     let config = db::config(conn)?;
     let date = now.date_naive().to_string();
     let window_times = db::config_strings(&config, "window_times");
     let decision_windows = db::config_i64(&config, "decision_windows", 4).max(1) as usize;
+    let lead_hours = db::config_i64(&config, "due_lead_hours", 4).clamp(0, 72);
 
     let audit_closed = audit_exists(conn, &date)?;
     let slot = window_slot(now, &window_times, decision_windows, audit_closed);
@@ -119,55 +131,144 @@ pub fn compute(conn: &Connection, now: DateTime<FixedOffset>) -> Result<Value> {
         .map(Vec::len)
         .unwrap_or(0) as i64;
 
-    let open_decisions = count_open(conn, false)?;
-    let p0 = count_open(conn, true)?;
+    let decisions = load_open_decisions(conn)?;
+    let cutoff = now + chrono::Duration::hours(lead_hours);
+    let mut due_decision_ids = Vec::new();
+    let mut overdue_ids = Vec::new();
+    let mut p0_ids = Vec::new();
+    let mut oldest_open_age_hours = 0_i64;
+    for decision in &decisions {
+        if decision.p0 {
+            p0_ids.push(decision.id.clone());
+        }
+        if let Some(deadline) = decision.deadline {
+            if deadline <= cutoff {
+                due_decision_ids.push(decision.id.clone());
+            }
+            if deadline < now {
+                overdue_ids.push(decision.id.clone());
+            }
+        }
+        if let Some(created_at) = decision.created_at {
+            let age = now.signed_duration_since(created_at).num_hours().max(0);
+            oldest_open_age_hours = oldest_open_age_hours.max(age);
+        }
+    }
+    due_decision_ids.sort();
+    overdue_ids.sort();
+    p0_ids.sort();
+
+    let open_decisions = decisions.len() as i64;
+    let p0 = p0_ids.len() as i64;
+    let due_decisions = due_decision_ids.len() as i64;
+    let overdue = overdue_ids.len() as i64;
     let audit_due = audit_window_passed(now, &window_times, decision_windows) && !audit_closed;
+    let should_notify = audit_due || p0 > 0 || due_decisions > 0;
 
     let (notify_kind, reason) = if audit_due {
         ("audit", "今日审计待关闭".to_string())
-    } else if pending_batch > 0 && slot.kind == "decision" {
-        (
-            "decision",
-            format!("当前批有 {pending_batch} 张决策卡"),
-        )
     } else if p0 > 0 {
         ("p0", format!("有 {p0} 个 P0 待决策"))
-    } else if pending_batch > 0 && slot.kind == "before" {
-        ("", "未到决策窗口".to_string())
-    } else if slot.kind == "after" {
-        ("", "今日已收尾".to_string())
+    } else if overdue > 0 {
+        let due_soon = due_decisions - overdue;
+        let reason = if due_soon > 0 {
+            format!("有 {overdue} 个逾期、{due_soon} 个 {lead_hours} 小时内到期")
+        } else {
+            format!("有 {overdue} 个逾期")
+        };
+        ("overdue", reason)
+    } else if due_decisions > 0 {
+        (
+            "due",
+            format!("有 {due_decisions} 个 {lead_hours} 小时内到期"),
+        )
     } else {
         ("", "当前无需提醒".to_string())
     };
 
-    let window_label = slot
-        .window
-        .clone()
-        .unwrap_or_else(|| slot.next_window.clone());
     let token = if notify_kind.is_empty() {
         "quiet"
     } else {
         notify_kind
     };
-    let notify_key = format!("{date}:{window_label}:{token}");
+    let notify_key = format!(
+        "{date}:{token}:{:08x}",
+        notify_hash(token, audit_due, &due_decision_ids, &p0_ids)
+    );
 
     Ok(json!({
         "ok": true,
         "now": db::iso(now),
         "date": date,
+        "lead_hours": lead_hours,
         "window": slot.window,
         "window_kind": slot.kind,
         "next_window": slot.next_window,
         "next_window_date": slot.next_window_date,
         "pending_batch": pending_batch,
         "open_decisions": open_decisions,
+        "due_decisions": due_decisions,
+        "overdue": overdue,
         "p0": p0,
+        "due_decision_ids": due_decision_ids,
+        "overdue_ids": overdue_ids,
+        "p0_ids": p0_ids,
+        "oldest_open_age_hours": oldest_open_age_hours,
         "audit_due": audit_due,
         "audit_closed": audit_closed,
-        "should_notify": !notify_kind.is_empty(),
+        "should_notify": should_notify,
         "notify_key": notify_key,
+        "notify_kind": notify_kind,
         "reason": reason,
     }))
+}
+
+/// Stable FNV-1a over the sorted due/P0 IDs, the audit flag and the kind. Any
+/// change in the notifying set produces a new key; an unchanged set is deduped.
+fn notify_hash(kind: &str, audit_due: bool, due_ids: &[String], p0_ids: &[String]) -> u32 {
+    let mut items: Vec<&str> = due_ids.iter().map(String::as_str).collect();
+    items.extend(p0_ids.iter().map(String::as_str));
+    items.sort_unstable();
+    items.dedup();
+
+    let mut hash = 2_166_136_261_u32;
+    let mut feed = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u32::from(*byte);
+            hash = hash.wrapping_mul(16_777_619);
+        }
+    };
+    feed(kind.as_bytes());
+    feed(&[u8::from(audit_due)]);
+    for item in items {
+        feed(item.as_bytes());
+        feed(b"\0");
+    }
+    hash
+}
+
+fn load_open_decisions(conn: &Connection) -> Result<Vec<OpenDecision>> {
+    let mut stmt = conn.prepare(
+        "SELECT d.id, d.priority, d.deadline, d.created_at FROM decisions d
+         JOIN projects p ON p.id = d.project_id
+         WHERE p.status = 'active' AND d.status = 'open'
+         ORDER BY d.id",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            let id: String = row.get(0)?;
+            let priority: String = row.get(1)?;
+            let deadline: Option<String> = row.get(2)?;
+            let created_at: Option<String> = row.get(3)?;
+            Ok(OpenDecision {
+                id,
+                p0: priority == "P0",
+                deadline: deadline.and_then(|raw| db::parse_iso(&raw).ok()),
+                created_at: created_at.and_then(|raw| db::parse_iso(&raw).ok()),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
 }
 
 fn audit_exists(conn: &Connection, date: &str) -> Result<bool> {
@@ -177,20 +278,6 @@ fn audit_exists(conn: &Connection, date: &str) -> Result<bool> {
         |row| row.get(0),
     )?;
     Ok(count > 0)
-}
-
-fn count_open(conn: &Connection, p0_only: bool) -> Result<i64> {
-    let sql = if p0_only {
-        "SELECT COUNT(*) FROM decisions d
-         JOIN projects p ON p.id = d.project_id
-         WHERE p.status = 'active' AND d.status = 'open' AND d.priority = 'P0'"
-    } else {
-        "SELECT COUNT(*) FROM decisions d
-         JOIN projects p ON p.id = d.project_id
-         WHERE p.status = 'active' AND d.status = 'open'"
-    };
-    let count: i64 = conn.query_row(sql, [], |row| row.get(0))?;
-    Ok(count)
 }
 
 /// The audit window is the first touchpoint after the decision windows.

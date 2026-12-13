@@ -243,10 +243,10 @@ fn insert_decision(conn: &Connection, project_id: &str, decision: &DecisionInput
             reversibility, risk_class, cost_of_delay, delay_impact, created_at,
             deadline, requested_by, decision_maker, recommendation_json,
             options_json, evidence_json, default_action_json, links_json,
-            display_json, is_demo, updated_at
+            display_json, class, is_demo, updated_at
          ) VALUES(?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7,
                   ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'human', ?15, ?16, ?17, ?18,
-                  ?19, ?20, 0, ?12)",
+                  ?19, ?20, ?21, 0, ?12)",
         params![
             decision.id,
             project_id,
@@ -267,7 +267,8 @@ fn insert_decision(conn: &Connection, project_id: &str, decision: &DecisionInput
             decision.evidence_json(),
             decision.default_action_json(),
             decision.links_json(),
-            decision.display_json()
+            decision.display_json(),
+            decision.effective_class()
         ],
     )
     .with_context(|| format!("inserting decision {}", decision.id))?;
@@ -283,7 +284,7 @@ fn update_decision(conn: &Connection, decision: &DecisionInput) -> Result<()> {
             delay_impact = ?10, deadline = ?11, requested_by = ?12,
             recommendation_json = ?13, options_json = ?14, evidence_json = ?15,
             default_action_json = ?16, links_json = ?17, display_json = ?18,
-            updated_at = ?19
+            class = COALESCE(?19, class), updated_at = ?20
          WHERE id = ?1 AND status = 'open'",
             params![
                 decision.id,
@@ -304,6 +305,7 @@ fn update_decision(conn: &Connection, decision: &DecisionInput) -> Result<()> {
                 decision.default_action_json(),
                 decision.links_json(),
                 decision.display_json(),
+                decision.class.as_deref(),
                 db::now_iso()
             ],
         )

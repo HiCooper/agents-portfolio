@@ -1,0 +1,5 @@
+# Host half: one authenticated owner-only Connection route, POST /api/portfolio,
+# that shells out to the local `cs` CLI with an argument array.
+- insert:
+    - id: portfolio
+      name: '@local/portfolio'

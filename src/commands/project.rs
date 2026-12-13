@@ -12,13 +12,14 @@ use crate::db;
 use crate::models::{self, project_from_row};
 use crate::render;
 
-const UPDATE_FILE_FIELDS: [&str; 13] = [
+const UPDATE_FILE_FIELDS: [&str; 14] = [
     "name",
     "goal",
     "phase",
     "autonomy",
     "autonomy_level",
     "status",
+    "workspace",
     "non_goals",
     "risk_caps",
     "envelope",
@@ -27,6 +28,29 @@ const UPDATE_FILE_FIELDS: [&str; 13] = [
     "metrics",
     "memory",
 ];
+
+/// Validate a workspace path and store it canonicalized. A project never creates
+/// directories or git repos on its own; the directory must already exist.
+pub(crate) fn normalize_workspace(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("workspace must not be empty");
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        bail!("workspace must be an absolute path: {trimmed}");
+    }
+    if !path.exists() {
+        bail!("workspace does not exist: {trimmed}");
+    }
+    if !path.is_dir() {
+        bail!("workspace is not a directory: {trimmed}");
+    }
+    let canonical = path
+        .canonicalize()
+        .with_context(|| format!("resolving workspace {trimmed}"))?;
+    Ok(canonical.display().to_string())
+}
 
 fn load_project(conn: &Connection, id: &str) -> Result<Value> {
     conn.query_row(
@@ -106,6 +130,7 @@ pub fn add(
     goal: &str,
     phase: Option<&str>,
     autonomy: Option<&str>,
+    workspace: Option<&Path>,
     file: Option<&Path>,
 ) -> Result<i32> {
     let mut extra = Value::Object(Default::default());
@@ -129,6 +154,20 @@ pub fn add(
     if goal.trim().is_empty() {
         bail!("project goal must not be empty");
     }
+    if let Some(value) = extra.get("workspace")
+        && !value.is_null()
+        && !value.is_string()
+    {
+        bail!("project field \"workspace\" must be a string or null");
+    }
+    let workspace = match workspace {
+        Some(path) => Some(normalize_workspace(&path.display().to_string())?),
+        None => extra
+            .get("workspace")
+            .and_then(Value::as_str)
+            .map(normalize_workspace)
+            .transpose()?,
+    };
     let phase = phase
         .or_else(|| extra.get("phase").and_then(Value::as_str))
         .unwrap_or("new");
@@ -183,8 +222,8 @@ pub fn add(
         "INSERT INTO projects(
             id, name, status, phase, goal, non_goals_json, autonomy_level,
             risk_caps_json, envelope_json, attention_json, state_json,
-            metrics_json, memory_json, is_demo, created_at, updated_at
-         ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0, ?14, ?14)",
+            metrics_json, memory_json, workspace, is_demo, created_at, updated_at
+         ) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?15)",
         params![
             id,
             name,
@@ -199,6 +238,7 @@ pub fn add(
             field("state", "{}"),
             field("metrics", "{}"),
             field("memory", "{}"),
+            workspace,
             now
         ],
     )
@@ -233,6 +273,7 @@ pub fn update(
     phase: Option<&str>,
     autonomy: Option<&str>,
     status: Option<&str>,
+    workspace: Option<&str>,
     file: Option<&Path>,
 ) -> Result<i32> {
     let current = load_project(conn, id)?;
@@ -271,6 +312,12 @@ pub fn update(
             bail!("project field {key:?} must be a string");
         }
     }
+    if let Some(value) = file_fields.get("workspace")
+        && !value.is_null()
+        && !value.is_string()
+    {
+        bail!("project field \"workspace\" must be a string or null");
+    }
 
     let file_text = |key: &str| {
         file_fields
@@ -286,29 +333,42 @@ pub fn update(
         .or_else(|| file_text("autonomy"))
         .or_else(|| file_text("autonomy_level"));
     let provided_status = status.map(str::to_string).or_else(|| file_text("status"));
+    // Outer None keeps the current value; Some(None) clears it; Some(Some(path))
+    // stores the canonical path. An explicit flag always overrides the file.
+    let provided_workspace: Option<Option<String>> = match workspace {
+        Some(raw) if raw.trim().is_empty() => Some(None),
+        Some(raw) => Some(Some(normalize_workspace(raw)?)),
+        None => match file_fields.get("workspace") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::String(raw)) if raw.trim().is_empty() => Some(None),
+            Some(Value::String(raw)) => Some(Some(normalize_workspace(raw)?)),
+            Some(_) => unreachable!("workspace shape validated above"),
+        },
+    };
 
-    let mut changes: Vec<(&'static str, String)> = Vec::new();
+    let mut changes: Vec<(&'static str, Option<String>)> = Vec::new();
     let mut changed: Vec<&'static str> = Vec::new();
 
     if let Some(value) = provided_name {
         if value.trim().is_empty() {
             bail!("project name must not be empty");
         }
-        changes.push(("name", value));
+        changes.push(("name", Some(value)));
         changed.push("name");
     }
     if let Some(value) = provided_goal {
         if value.trim().is_empty() {
             bail!("project goal must not be empty");
         }
-        changes.push(("goal", value));
+        changes.push(("goal", Some(value)));
         changed.push("goal");
     }
     if let Some(value) = provided_phase {
         if !models::PHASES.contains(&value.as_str()) {
             bail!("phase must be one of {:?}, got {value:?}", models::PHASES);
         }
-        changes.push(("phase", value));
+        changes.push(("phase", Some(value)));
         changed.push("phase");
     }
     if let Some(value) = &provided_autonomy {
@@ -318,7 +378,7 @@ pub fn update(
                 models::AUTONOMY_LEVELS
             );
         }
-        changes.push(("autonomy_level", value.clone()));
+        changes.push(("autonomy_level", Some(value.clone())));
         changed.push("autonomy");
     }
     if let Some(value) = &provided_status {
@@ -328,8 +388,12 @@ pub fn update(
                 models::PROJECT_STATUSES
             );
         }
-        changes.push(("status", value.clone()));
+        changes.push(("status", Some(value.clone())));
         changed.push("status");
+    }
+    if let Some(value) = provided_workspace {
+        changes.push(("workspace", value));
+        changed.push("workspace");
     }
     for (key, column) in [
         ("non_goals", "non_goals_json"),
@@ -341,7 +405,7 @@ pub fn update(
         ("memory", "memory_json"),
     ] {
         if let Some(value) = file_fields.get(key) {
-            changes.push((column, value.to_string()));
+            changes.push((column, Some(value.to_string())));
             changed.push(key);
         }
     }
@@ -376,7 +440,10 @@ pub fn update(
     let mut values: Vec<SqlValue> = Vec::new();
     for (column, value) in &changes {
         assignments.push(format!("{column} = ?{}", values.len() + 1));
-        values.push(SqlValue::Text(value.clone()));
+        values.push(match value {
+            Some(value) => SqlValue::Text(value.clone()),
+            None => SqlValue::Null,
+        });
     }
     assignments.push(format!("updated_at = ?{}", values.len() + 1));
     values.push(SqlValue::Text(now));

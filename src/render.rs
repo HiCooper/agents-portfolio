@@ -94,27 +94,23 @@ pub fn decisions(project_id: &str, decisions: &[Value]) -> String {
 pub fn today(view: &Value) -> String {
     let date = text(view, "date");
     let attention = view.get("attention").cloned().unwrap_or(Value::Null);
+    let queue_open: i64 = view
+        .get("projects")
+        .and_then(Value::as_array)
+        .map(|projects| {
+            projects
+                .iter()
+                .filter_map(|project| project.get("open_decisions").and_then(Value::as_i64))
+                .sum()
+        })
+        .unwrap_or(0);
+    let decided_today = attention
+        .get("cards_used")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let mut lines = vec![
         format!("Portfolio {date}"),
-        format!(
-            "attention: {}/{} windows, {} cards, budget {}",
-            attention
-                .get("windows_used")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
-            attention
-                .get("windows_planned")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
-            attention
-                .get("cards_used")
-                .and_then(Value::as_i64)
-                .unwrap_or(0),
-            attention
-                .get("budget_status")
-                .and_then(Value::as_str)
-                .unwrap_or("ok"),
-        ),
+        format!("queue: {queue_open} open · {decided_today} decided today"),
     ];
     lines.push("projects:".to_string());
     if let Some(projects) = view.get("projects").and_then(Value::as_array) {
@@ -154,9 +150,8 @@ pub fn today(view: &Value) -> String {
     }
     if let Some(batch) = view.get("next_batch").filter(|value| !value.is_null()) {
         lines.push(format!(
-            "next batch {} window {} ({})",
+            "next batch {} ({})",
             batch_label(batch),
-            text(batch, "window"),
             batch
                 .get("project_ids")
                 .and_then(Value::as_array)
@@ -191,50 +186,105 @@ pub fn today(view: &Value) -> String {
 }
 
 pub fn due(view: &Value) -> String {
-    let window = view
-        .get("window")
-        .and_then(Value::as_str)
-        .unwrap_or("-");
-    let kind = text(view, "window_kind");
-    let notify = if view
-        .get("should_notify")
+    let audit = if view
+        .get("audit_due")
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        "notify"
+        "due"
+    } else if view
+        .get("audit_closed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        "closed"
     } else {
-        "quiet"
+        "none"
     };
     format!(
-        "due {} window {} ({}); pending {}; open {}; p0 {}; audit {}; next {} {}; {}: {}",
+        "due {} · open {} · due {} (overdue {}) · P0 {} · audit {} · notify: {}",
         text(view, "date"),
-        window,
-        kind,
-        view.get("pending_batch").and_then(Value::as_i64).unwrap_or(0),
         view.get("open_decisions")
             .and_then(Value::as_i64)
             .unwrap_or(0),
+        view.get("due_decisions")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        view.get("overdue").and_then(Value::as_i64).unwrap_or(0),
         view.get("p0").and_then(Value::as_i64).unwrap_or(0),
-        if view
-            .get("audit_due")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            "due"
-        } else if view
-            .get("audit_closed")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            "closed"
-        } else {
-            "no"
-        },
-        text(view, "next_window"),
-        text(view, "next_window_date"),
-        notify,
+        audit,
         text(view, "reason"),
     )
+}
+
+fn percent(value: &Value) -> String {
+    match value.as_f64() {
+        Some(ratio) => format!("{:.1}%", ratio * 100.0),
+        None => "-".to_string(),
+    }
+}
+
+fn calibration_line(prefix: &str, stats: &Value) -> String {
+    format!(
+        "{prefix}: {} decided, {} with outcome, success {}, accuracy {}, override {}, rework {}",
+        stats.get("decided").and_then(Value::as_i64).unwrap_or(0),
+        stats
+            .get("with_outcome")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        stats.get("success").and_then(Value::as_i64).unwrap_or(0),
+        percent(&stats.get("accuracy").cloned().unwrap_or(Value::Null)),
+        percent(&stats.get("override_rate").cloned().unwrap_or(Value::Null)),
+        percent(&stats.get("rework_rate").cloned().unwrap_or(Value::Null)),
+    )
+}
+
+pub fn calibration(view: &Value) -> String {
+    let mut lines = vec![calibration_line(
+        "overall",
+        view.get("overall").unwrap_or(&Value::Null),
+    )];
+    if let Some(classes) = view.get("classes").and_then(Value::as_array)
+        && !classes.is_empty()
+    {
+        lines.push("classes:".to_string());
+        for stats in classes {
+            lines.push(format!(
+                "  {}",
+                calibration_line(text(stats, "class").as_str(), stats)
+            ));
+        }
+    }
+    if let Some(buckets) = view.get("confidence_buckets").and_then(Value::as_array) {
+        lines.push("confidence buckets:".to_string());
+        for stats in buckets {
+            lines.push(format!(
+                "  {}",
+                calibration_line(text(stats, "bucket").as_str(), stats)
+            ));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn outcome(decision_id: &str, outcome: &Value) -> String {
+    let mut line = format!(
+        "Recorded outcome for {decision_id}: {}",
+        text(outcome, "status")
+    );
+    let evidence = text(outcome, "evidence");
+    if !evidence.is_empty() {
+        line.push_str(&format!(" ({evidence})"));
+    }
+    match outcome.get("recommendation_correct") {
+        Some(Value::Bool(true)) => line.push_str("; recommendation correct"),
+        Some(Value::Bool(false)) => line.push_str("; recommendation incorrect"),
+        _ => {}
+    }
+    if outcome.get("human_override").and_then(Value::as_bool) == Some(true) {
+        line.push_str("; human overrode the recommendation");
+    }
+    line
 }
 
 pub fn next(view: &Value) -> String {
@@ -244,9 +294,8 @@ pub fn next(view: &Value) -> String {
     match view.get("next_batch").filter(|value| !value.is_null()) {
         Some(batch) => {
             let mut lines = vec![format!(
-                "Next batch {} window {} ({})",
+                "Next batch {} ({})",
                 batch_label(batch),
-                text(batch, "window"),
                 batch
                     .get("project_ids")
                     .and_then(Value::as_array)
@@ -345,6 +394,55 @@ pub fn export(path: Option<&str>, bytes: usize) -> String {
 
 pub fn demo_reset(projects: i64, batches: i64, audits: i64) -> String {
     format!("Removed {projects} demo project(s), {batches} batch(es), {audits} audit(s).")
+}
+
+pub fn backlog(view: &Value) -> String {
+    let counts = view.get("counts").cloned().unwrap_or(Value::Null);
+    let count = |key: &str| counts.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let mut lines = vec![format!(
+        "Backlog: {} open · {} deferred · {} history",
+        count("open"),
+        count("deferred"),
+        count("history")
+    )];
+    if let Some(open) = view.get("open").and_then(Value::as_array) {
+        lines.push("open:".to_string());
+        if open.is_empty() {
+            lines.push("  (none)".to_string());
+        }
+        for decision in open {
+            lines.push(format!(
+                "  {:<3} {:<14} {:<10} {:<9} {}",
+                text(decision, "priority"),
+                text(decision, "id"),
+                text(decision, "project_id"),
+                text(decision, "status"),
+                text(decision, "title"),
+            ));
+        }
+    }
+    if let Some(history) = view.get("history").and_then(Value::as_array) {
+        lines.push("history:".to_string());
+        if history.is_empty() {
+            lines.push("  (none)".to_string());
+        }
+        for decision in history {
+            let outcome = decision
+                .get("outcome")
+                .and_then(|value| value.get("status"))
+                .and_then(Value::as_str)
+                .unwrap_or("-");
+            lines.push(format!(
+                "  {:<14} {:<10} {:<9} {:<8} {}",
+                text(decision, "id"),
+                text(decision, "project_id"),
+                text(decision, "status"),
+                outcome,
+                text(decision, "title"),
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 fn list_or_dash(items: &[String]) -> String {

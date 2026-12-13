@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -6,7 +7,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -75,6 +76,8 @@ fn router(state: AppState) -> Router {
         .route("/", get(index))
         .route("/api/today", get(api_today))
         .route("/api/due", get(api_due))
+        .route("/api/calibration", get(api_calibration))
+        .route("/api/backlog", get(api_backlog))
         .route("/api/audit", get(api_audit))
         .route("/api/doctor", get(api_doctor))
         .route("/api/decide", post(api_decide))
@@ -144,6 +147,82 @@ async fn api_due(State(state): State<AppState>, headers: HeaderMap) -> Response 
     }
 }
 
+/// Calibration stats for the cockpit. Read-only, no CSRF required.
+async fn api_calibration(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(response) = guard(&headers, &state, false) {
+        return response;
+    }
+    let mut args = vec!["calibration".to_string(), "--json".to_string()];
+    if let Some(project) = params
+        .get("project")
+        .filter(|value| !value.trim().is_empty())
+    {
+        args.push("--project".to_string());
+        args.push(project.clone());
+    }
+    match call_cs(&state, &args) {
+        Ok(value) => {
+            if value.get("ok").and_then(Value::as_bool) == Some(true) {
+                json_response(StatusCode::OK, value)
+            } else {
+                cli_error_response(&value)
+            }
+        }
+        Err(error) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &error),
+    }
+}
+
+/// Open/deferred decisions plus recent history. Same semantics as
+/// `cs backlog --json`; read-only, no CSRF. Invalid project/limit → 400.
+async fn api_backlog(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(response) = guard(&headers, &state, false) {
+        return response;
+    }
+    let mut args = vec!["backlog".to_string(), "--json".to_string()];
+    if let Some(project) = params
+        .get("project")
+        .filter(|value| !value.trim().is_empty())
+    {
+        args.push("--project".to_string());
+        args.push(project.clone());
+    }
+    if let Some(raw) = params.get("limit").filter(|value| !value.trim().is_empty()) {
+        match raw.trim().parse::<i64>() {
+            Ok(limit) if (1..=crate::commands::backlog::MAX_HISTORY_LIMIT).contains(&limit) => {
+                args.push("--limit".to_string());
+                args.push(limit.to_string());
+            }
+            _ => {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    &format!(
+                        "limit must be between 1 and {}",
+                        crate::commands::backlog::MAX_HISTORY_LIMIT
+                    ),
+                );
+            }
+        }
+    }
+    match call_cs(&state, &args) {
+        Ok(value) => {
+            if value.get("ok").and_then(Value::as_bool) == Some(true) {
+                json_response(StatusCode::OK, value)
+            } else {
+                cli_error_response(&value)
+            }
+        }
+        Err(error) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &error),
+    }
+}
+
 async fn api_audit(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = guard(&headers, &state, false) {
         return response;
@@ -153,7 +232,6 @@ async fn api_audit(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Err(error) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &error),
     }
 }
-
 async fn api_doctor(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = guard(&headers, &state, false) {
         return response;

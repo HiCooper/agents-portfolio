@@ -257,7 +257,7 @@ fn init_creates_schema_and_is_idempotent() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(version, "1");
+    assert_eq!(version, "3");
 }
 
 #[test]
@@ -269,6 +269,28 @@ fn init_demo_seeds_three_projects() {
     let projects = view["projects"].as_array().unwrap();
     assert_eq!(projects.len(), 3);
     assert!(projects.iter().all(|project| project["is_demo"] == true));
+}
+
+#[test]
+fn demo_seed_assigns_representative_classes_and_can_be_rebuilt() {
+    let env = Env::new();
+    env.init_demo();
+    let classes = |project: &str| -> Vec<String> {
+        env.json(&["decisions", "--project", project, "--json"])["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|decision| decision["class"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(classes("demo-b"), vec!["architecture"]);
+    let mut demo_c = classes("demo-c");
+    demo_c.sort();
+    assert_eq!(demo_c, vec!["local_code", "production"]);
+
+    env.json(&["demo", "reset", "--json"]);
+    env.init_demo();
+    assert_eq!(classes("demo-b"), vec!["architecture"]);
 }
 
 #[test]
@@ -832,6 +854,62 @@ fn today_human_output_shows_goal_work_and_agents() {
         text.contains("agents: 1 running / 2 total"),
         "stdout: {text}"
     );
+    assert!(
+        text.contains("queue: 0 open · 0 decided today"),
+        "human output must describe the decision queue: {text}"
+    );
+    assert!(
+        !text.contains("window") && !text.contains("budget"),
+        "human output must not expose window/budget quotas: {text}"
+    );
+}
+
+#[test]
+fn human_output_is_decision_queue_oriented() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-HUMAN", "P2", Some("2026-12-13T12:00:00+08:00"))],
+    ));
+    let envs = [("PORTFOLIO_NOW", NOW_BEFORE)];
+
+    let today = env.run_with_env(&["today"], &envs);
+    assert!(today.status.success());
+    let text = String::from_utf8_lossy(&today.stdout);
+    assert!(
+        text.contains("queue: 1 open · 0 decided today"),
+        "today: {text}"
+    );
+    assert!(text.contains("next batch"), "today: {text}");
+    assert!(
+        !text.contains("window") && !text.contains("budget"),
+        "today must not show window/budget: {text}"
+    );
+
+    let next = env.run_with_env(&["next"], &envs);
+    assert!(next.status.success());
+    let text = String::from_utf8_lossy(&next.stdout);
+    assert!(text.contains("Next batch"), "next: {text}");
+    assert!(
+        !text.contains("window"),
+        "next must not show a window: {text}"
+    );
+
+    let due = env.run_with_env(&["due"], &envs);
+    assert!(due.status.success());
+    let text = String::from_utf8_lossy(&due.stdout);
+    assert!(
+        text.starts_with(
+            "due 2026-12-13 · open 1 · due 1 (overdue 0) · P0 0 · audit none · notify:"
+        ),
+        "due: {text}"
+    );
+    assert!(
+        !text.contains("window") && !text.contains("next_window"),
+        "due must not show windows: {text}"
+    );
 }
 
 #[test]
@@ -1052,6 +1130,15 @@ fn audit_close_writes_once() {
     assert_eq!(closed["audit"]["type"], "daily");
     assert_eq!(closed["audit"]["is_demo"], true);
     assert_eq!(closed["counts"]["decided_today"], 1);
+    let summary = closed["audit"]["summary"].as_str().unwrap();
+    assert!(
+        summary.contains("2 open, 1 decided, 0 deferred"),
+        "audit summary must describe the decision queue: {summary}"
+    );
+    assert!(
+        !summary.contains("window") && !summary.contains("cards"),
+        "audit summary must not use window/card quotas: {summary}"
+    );
     assert!(closed["audit"]["id"].as_str().unwrap().starts_with("A-"));
     let duplicate = env.fail(&["audit", "--close"]);
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("already closed"));
@@ -1171,14 +1258,22 @@ fn export_writes_valid_json_snapshot() {
     assert_eq!(result["ok"], true);
     let raw = fs::read_to_string(&path).unwrap();
     let snapshot: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(snapshot["schema_version"], 1);
+    assert_eq!(snapshot["schema_version"], 3);
     assert_eq!(snapshot["projects"].as_array().unwrap().len(), 3);
     assert!(snapshot["decisions"].as_array().unwrap().len() >= 3);
+    assert!(
+        snapshot["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|decision| decision["class"].is_string()),
+        "export must carry decision class"
+    );
 
     let stdout = env.run(&["export", "--json"]);
     assert!(stdout.status.success());
     let snapshot: Value = serde_json::from_slice(&stdout.stdout).unwrap();
-    assert_eq!(snapshot["schema_version"], 1);
+    assert_eq!(snapshot["schema_version"], 3);
 }
 
 #[test]
@@ -1647,7 +1742,10 @@ fn due_reports_decision_window_and_is_read_only() {
     env.add_project("p1");
     env.report_ok(&report_payload(
         "p1",
-        vec![card("D-DUE-1", "P2", None), card("D-DUE-2", "P2", None)],
+        vec![
+            card("D-DUE-1", "P2", Some("2026-12-13T14:00:00+08:00")),
+            card("D-DUE-2", "P2", Some("2026-12-13T12:00:00+08:00")),
+        ],
     ));
 
     let before = table_counts(&env.db);
@@ -1655,20 +1753,30 @@ fn due_reports_decision_window_and_is_read_only() {
     let view = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_DECISION)]);
     assert_eq!(view["ok"], true);
     assert_eq!(view["date"], "2026-12-13");
+    assert_eq!(view["lead_hours"], 4);
     assert_eq!(view["window"], "11:30");
     assert_eq!(view["window_kind"], "decision");
     assert_eq!(view["next_window"], "14:00");
     assert_eq!(view["next_window_date"], "2026-12-13");
     assert_eq!(view["pending_batch"], 2);
     assert_eq!(view["open_decisions"], 2);
+    assert_eq!(view["due_decisions"], 2);
+    assert_eq!(view["overdue"], 0);
     assert_eq!(view["p0"], 0);
     assert_eq!(view["audit_due"], false);
     assert_eq!(view["audit_closed"], false);
     assert_eq!(view["should_notify"], true);
-    assert_eq!(view["notify_key"], "2026-12-13:11:30:decision");
+    assert_eq!(view["notify_kind"], "due");
+    assert!(
+        view["notify_key"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-13:due:"),
+        "notify_key must be date:kind:hash: {view}"
+    );
     assert!(
         view["reason"].as_str().unwrap().contains("2"),
-        "reason must mention the pending cards: {view}"
+        "reason must mention the due cards: {view}"
     );
     assert_eq!(
         table_counts(&env.db),
@@ -1679,19 +1787,72 @@ fn due_reports_decision_window_and_is_read_only() {
 }
 
 #[test]
+fn due_notifies_outside_windows_and_tracks_overdue_and_stable_keys() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-OUT-1", "P2", Some("2026-12-13T09:00:00+08:00"))],
+    ));
+
+    // 08:00 is before every window, but the card is due within 4h.
+    let due = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
+    assert_eq!(due["window_kind"], "before");
+    assert_eq!(due["should_notify"], true);
+    assert_eq!(due["due_decisions"], 1);
+    assert_eq!(due["notify_kind"], "due");
+    let first_key = due["notify_key"].as_str().unwrap().to_string();
+
+    // Same set, same key.
+    let again = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
+    assert_eq!(again["notify_key"], first_key.as_str());
+
+    // A new due card changes the set and therefore the key.
+    env.report_ok(&report_payload(
+        "p1",
+        vec![
+            card("D-OUT-1", "P2", Some("2026-12-13T09:00:00+08:00")),
+            card("D-OUT-2", "P2", Some("2026-12-13T10:00:00+08:00")),
+        ],
+    ));
+    let changed = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
+    assert_eq!(changed["due_decisions"], 2);
+    assert_ne!(changed["notify_key"], first_key.as_str());
+
+    // An overdue card is reported separately.
+    let overdue = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_DECISION)]);
+    assert_eq!(overdue["overdue"], 2);
+    assert_eq!(overdue["notify_kind"], "overdue");
+    assert!(
+        overdue["reason"].as_str().unwrap().contains("逾期"),
+        "reason must mention overdue: {overdue}"
+    );
+    assert_eq!(
+        overdue["overdue_ids"],
+        json!(["D-OUT-1", "D-OUT-2"]),
+        "overdue ids must be sorted and stable"
+    );
+}
+
+#[test]
 fn due_classifies_before_audit_after_and_p0() {
     let env = Env::new();
     env.run(&["init"]);
     env.add_project("p1");
-    env.report_ok(&report_payload("p1", vec![card("D-DUE-W", "P2", None)]));
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-DUE-W", "P2", Some("2026-12-14T20:00:00+08:00"))],
+    ));
 
     let before = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
     assert_eq!(before["window_kind"], "before");
     assert_eq!(before["window"], Value::Null);
     assert_eq!(before["next_window"], "09:30");
+    assert_eq!(before["due_decisions"], 0);
     assert_eq!(before["should_notify"], false);
     assert_eq!(before["pending_batch"], 1);
-    assert!(before["reason"].as_str().unwrap().contains("未到决策窗口"));
+    assert_eq!(before["reason"], "当前无需提醒");
 
     let audit = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_AUDIT)]);
     assert_eq!(audit["window_kind"], "audit");
@@ -1701,7 +1862,12 @@ fn due_classifies_before_audit_after_and_p0() {
     assert_eq!(audit["audit_due"], true);
     assert_eq!(audit["audit_closed"], false);
     assert_eq!(audit["should_notify"], true);
-    assert_eq!(audit["notify_key"], "2026-12-13:17:30:audit");
+    assert!(
+        audit["notify_key"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-13:audit:")
+    );
     assert_eq!(audit["reason"], "今日审计待关闭");
 
     env.json_with_env(
@@ -1712,7 +1878,10 @@ fn due_classifies_before_audit_after_and_p0() {
     assert_eq!(after["window_kind"], "after");
     assert_eq!(after["audit_closed"], true);
     assert_eq!(after["audit_due"], false);
-    assert_eq!(after["should_notify"], false, "after+closed must be quiet");
+    assert_eq!(
+        after["should_notify"], false,
+        "closed audit and no due work must be quiet"
+    );
 
     // P0 overrides quiet/after: the user still needs to look.
     env.conn()
@@ -1724,7 +1893,12 @@ fn due_classifies_before_audit_after_and_p0() {
     let p0 = env.json_with_env(&["due", "--json"], &[("PORTFOLIO_NOW", NOW_AUDIT)]);
     assert_eq!(p0["p0"], 1);
     assert_eq!(p0["should_notify"], true);
-    assert_eq!(p0["notify_key"], "2026-12-13:17:30:p0");
+    assert!(
+        p0["notify_key"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-13:p0:")
+    );
     assert!(p0["reason"].as_str().unwrap().contains("P0"));
 }
 
@@ -1735,7 +1909,10 @@ fn notify_dry_run_and_quiet_do_not_write_or_send() {
     env.add_project("p1");
     env.report_ok(&report_payload(
         "p1",
-        vec![card("D-N1", "P2", None), card("D-N2", "P2", None)],
+        vec![
+            card("D-N1", "P2", Some("2026-12-13T13:00:00+08:00")),
+            card("D-N2", "P2", Some("2026-12-13T14:00:00+08:00")),
+        ],
     ));
     let meta_before = meta_count(&env.db);
 
@@ -1751,18 +1928,43 @@ fn notify_dry_run_and_quiet_do_not_write_or_send() {
     assert_eq!(dry["dry_run"], true);
     assert_eq!(dry["sent"], false);
     assert_eq!(dry["skipped"], true);
-    assert_eq!(dry["notify_key"], "2026-12-13:11:30:decision");
+    assert!(
+        dry["notify_key"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-13:due:")
+    );
     assert_eq!(dry["title"], "组合驾驶舱");
-    assert!(dry["body"].as_str().unwrap().contains("当前批 2 张决策"));
-    assert!(dry["body"].as_str().unwrap().contains("http://127.0.0.1:8765/"));
-    assert_eq!(meta_count(&env.db), meta_before, "dry-run must not write meta");
+    assert!(
+        dry["body"].as_str().unwrap().contains("4 小时内到期"),
+        "dry-run body must explain the due reason: {dry}"
+    );
+    assert!(
+        !dry["body"].as_str().unwrap().contains("未到决策窗口"),
+        "notifications must never use the old window excuse: {dry}"
+    );
+    assert!(
+        dry["body"]
+            .as_str()
+            .unwrap()
+            .contains("http://127.0.0.1:8765/")
+    );
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "dry-run must not write meta"
+    );
 
     let quiet = env.json_with_env(&["notify", "--json"], &[("PORTFOLIO_NOW", NOW_BEFORE)]);
     assert_eq!(quiet["ok"], true);
     assert_eq!(quiet["reason"], "quiet");
     assert_eq!(quiet["sent"], false);
     assert_eq!(quiet["skipped"], true);
-    assert_eq!(meta_count(&env.db), meta_before, "quiet must not write meta");
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "quiet must not write meta"
+    );
 }
 
 #[test]
@@ -1770,7 +1972,10 @@ fn notify_dedupes_per_key_and_force_resends() {
     let env = Env::new();
     env.run(&["init"]);
     env.add_project("p1");
-    env.report_ok(&report_payload("p1", vec![card("D-N3", "P2", None)]));
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-N3", "P2", Some("2026-12-13T12:00:00+08:00"))],
+    ));
     let envs = [
         ("PORTFOLIO_NOW", NOW_DECISION),
         ("CS_NOTIFY_OSASCRIPT", "/usr/bin/true"),
@@ -1779,10 +1984,11 @@ fn notify_dedupes_per_key_and_force_resends() {
     let first = env.json_with_env(&["notify", "--json"], &envs);
     assert_eq!(first["sent"], true);
     assert_eq!(first["skipped"], false);
-    assert_eq!(first["notify_key"], "2026-12-13:11:30:decision");
+    let first_key = first["notify_key"].as_str().unwrap().to_string();
+    assert!(first_key.starts_with("2026-12-13:due:"));
     assert_eq!(
         meta_value(&env.db, "notify.last_key").as_deref(),
-        Some("2026-12-13:11:30:decision")
+        Some(first_key.as_str())
     );
     for forbidden in ["已自动决策", "已执行"] {
         assert!(
@@ -1801,7 +2007,7 @@ fn notify_dedupes_per_key_and_force_resends() {
     assert_eq!(forced["skipped"], false);
     assert_eq!(
         meta_value(&env.db, "notify.last_key").as_deref(),
-        Some("2026-12-13:11:30:decision")
+        Some(first_key.as_str())
     );
 }
 
@@ -1810,7 +2016,10 @@ fn notify_missing_osascript_explains_and_does_not_write_meta() {
     let env = Env::new();
     env.run(&["init"]);
     env.add_project("p1");
-    env.report_ok(&report_payload("p1", vec![card("D-N4", "P2", None)]));
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-N4", "P2", Some("2026-12-13T12:00:00+08:00"))],
+    ));
     let meta_before = meta_count(&env.db);
 
     let view = env.json_with_env(
@@ -1831,6 +2040,554 @@ fn notify_missing_osascript_explains_and_does_not_write_meta() {
         meta_count(&env.db),
         meta_before,
         "a missing sender must not record notify.last_key"
+    );
+}
+
+// --- V1.1 decision quality (migration 002 / class / outcome / calibration) --
+
+#[test]
+fn schema_v1_database_auto_migrates_to_v2() {
+    let env = Env::new();
+    // Simulate a database created by migration 001 only.
+    let conn = rusqlite::Connection::open(&env.db).unwrap();
+    conn.execute_batch(include_str!("../migrations/001_init.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO projects(id, name, status, phase, goal, autonomy_level, state_json,
+                              is_demo, created_at, updated_at)
+         VALUES('p1','P1','active','new','g','L0','{\"summary\":\"ok\"}',0,
+                '2026-12-12T12:00:00+08:00','2026-12-12T12:00:00+08:00')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO decisions(
+            id, project_id, title, question, type, status, priority, impact,
+            reversibility, risk_class, cost_of_delay, created_at, requested_by,
+            recommendation_json, options_json, evidence_json, default_action_json, updated_at)
+         VALUES('D-OLD','p1','Old','?','choose','open','P2','low','reversible','R1','low',
+                '2026-12-12T12:00:00+08:00','backend',
+                '{\"option_id\":\"a\",\"rationale\":\"r\",\"confidence\":50}',
+                '[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\"}]',
+                '[{\"type\":\"t\",\"ref\":\"r\",\"summary\":\"s\",\"verified\":true}]',
+                '{\"option_id\":\"a\",\"execute_at\":\"2030-01-01T09:00:00+08:00\",\"requires_human\":false}',
+                '2026-12-12T12:00:00+08:00')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    // Any command must upgrade the schema before reading.
+    let view = env.json(&["decisions", "--project", "p1", "--json"]);
+    assert_eq!(view["ok"], true);
+
+    let conn = env.conn();
+    let version: String = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, "3");
+    let (class, outcome): (String, Option<String>) = conn
+        .query_row(
+            "SELECT class, outcome_json FROM decisions WHERE id = 'D-OLD'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(class, "general");
+    assert!(outcome.is_none());
+    drop(conn);
+
+    // Running again is a no-op, not a duplicate ALTER TABLE.
+    let again = env.json(&["decisions", "--project", "p1", "--json"]);
+    assert_eq!(again["ok"], true);
+    let version: String = env
+        .conn()
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, "3");
+}
+
+#[test]
+fn report_class_defaults_to_general_and_rejects_unknown() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    let plain = card("D-CLASS-DEFAULT", "P2", None);
+    assert!(plain.get("class").is_none());
+    env.report_ok(&report_payload("p1", vec![plain]));
+
+    let decisions = env.json(&["decisions", "--project", "p1", "--json"]);
+    let stored = &decisions["decisions"][0];
+    assert_eq!(stored["class"], "general");
+
+    let today = env.json(&["today", "--json"]);
+    let cards = today["next_batch"]["decisions"].as_array().unwrap();
+    assert!(
+        cards
+            .iter()
+            .any(|card| card["id"] == "D-CLASS-DEFAULT" && card["class"] == "general"),
+        "today must expose the decision class: {today}"
+    );
+
+    let mut explicit = card("D-CLASS-EXPLICIT", "P2", None);
+    explicit["class"] = json!("local_code");
+    env.report_ok(&report_payload("p1", vec![explicit]));
+    let decisions = env.json(&["decisions", "--project", "p1", "--json"]);
+    assert!(
+        decisions["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|decision| decision["id"] == "D-CLASS-EXPLICIT"
+                && decision["class"] == "local_code")
+    );
+
+    let mut good = card("D-CLASS-GOOD", "P2", None);
+    good["class"] = json!("tests_docs");
+    let mut bad = card("D-CLASS-BAD", "P2", None);
+    bad["class"] = json!("bogus");
+    let output = env.fail(&[
+        "report",
+        "--project",
+        "p1",
+        "--file",
+        env.write_payload(&report_payload("p1", vec![good, bad]))
+            .to_str()
+            .unwrap(),
+    ]);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("class"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let count: i64 = env
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM decisions WHERE id = 'D-CLASS-GOOD'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0, "an invalid class must roll back the whole report");
+}
+
+#[test]
+fn report_update_preserves_class_when_omitted() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    let stored_class = || -> String {
+        env.conn()
+            .query_row(
+                "SELECT class FROM decisions WHERE id = 'D-CLASS-KEEP'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+
+    let mut original = card("D-CLASS-KEEP", "P2", None);
+    original["class"] = json!("local_code");
+    env.report_ok(&report_payload("p1", vec![original]));
+
+    // Re-reporting without `class` must keep the previous class.
+    let omitted = card("D-CLASS-KEEP", "P2", None);
+    assert!(omitted.get("class").is_none());
+    let updated = env.report_ok(&report_payload("p1", vec![omitted]));
+    assert_eq!(updated["updated"].as_array().unwrap().len(), 1);
+    assert_eq!(stored_class(), "local_code");
+    let decisions = env.json(&["decisions", "--project", "p1", "--json"]);
+    assert!(
+        decisions["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|decision| decision["id"] == "D-CLASS-KEEP" && decision["class"] == "local_code"),
+        "omitted class must not reset the stored class: {decisions}"
+    );
+
+    // An explicit class overwrites it.
+    let mut changed = card("D-CLASS-KEEP", "P2", None);
+    changed["class"] = json!("production");
+    env.report_ok(&report_payload("p1", vec![changed]));
+    assert_eq!(stored_class(), "production");
+
+    // And a later omitted update preserves the new value too.
+    env.report_ok(&report_payload(
+        "p1",
+        vec![card("D-CLASS-KEEP", "P2", None)],
+    ));
+    assert_eq!(stored_class(), "production");
+}
+
+#[test]
+fn outcome_requires_decided_card_and_round_trips() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    let mut first = card("D-OUT", "P2", None);
+    first["class"] = json!("local_code");
+    let mut second = card("D-OUT-2", "P2", None);
+    second["class"] = json!("local_code");
+    env.report_ok(&report_payload("p1", vec![first, second]));
+
+    // Open cards cannot record an outcome.
+    let output = env.fail(&[
+        "outcome",
+        "D-OUT",
+        "--status",
+        "success",
+        "--evidence",
+        "ci passed",
+    ]);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("only decided"),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let outcome: Option<String> = env
+        .conn()
+        .query_row(
+            "SELECT outcome_json FROM decisions WHERE id = 'D-OUT'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(outcome.is_none());
+
+    env.json(&["decide", "D-OUT", "a", "--json"]);
+    let view = env.json(&[
+        "outcome",
+        "D-OUT",
+        "--status",
+        "success",
+        "--evidence",
+        "  CI 通过，回滚演练完成  ",
+        "--correct",
+        "yes",
+        "--json",
+    ]);
+    assert_eq!(view["ok"], true);
+    assert_eq!(view["decision_id"], "D-OUT");
+    let outcome = &view["outcome"];
+    assert_eq!(outcome["status"], "success");
+    assert_eq!(outcome["recommendation_correct"], true);
+    assert_eq!(outcome["correctness_source"], "human");
+    assert_eq!(outcome["option_id"], "a");
+    assert_eq!(outcome["recommended_option_id"], "a");
+    assert_eq!(outcome["human_override"], false);
+    assert_eq!(outcome["auto_applied"], false);
+    assert_eq!(outcome["evidence"], "CI 通过，回滚演练完成");
+    assert!(outcome["recorded_at"].as_str().unwrap().ends_with("+08:00"));
+
+    let decisions = env.json(&[
+        "decisions",
+        "--project",
+        "p1",
+        "--status",
+        "decided",
+        "--json",
+    ]);
+    let stored = decisions["decisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|decision| decision["id"] == "D-OUT")
+        .unwrap();
+    assert_eq!(stored["class"], "local_code");
+    assert_eq!(stored["outcome"]["status"], "success");
+
+    // A later record overwrites the previous outcome (success -> reverted).
+    let view = env.json(&[
+        "outcome",
+        "D-OUT",
+        "--status",
+        "reverted",
+        "--evidence",
+        "rollback drill",
+        "--correct",
+        "no",
+        "--note",
+        "reverted after smoke",
+        "--json",
+    ]);
+    assert_eq!(view["outcome"]["status"], "reverted");
+    assert_eq!(view["outcome"]["recommendation_correct"], false);
+    assert_eq!(view["outcome"]["note"], "reverted after smoke");
+
+    // Invalid enums fail before any write.
+    env.fail(&["outcome", "D-OUT", "--status", "maybe", "--evidence", "x"]);
+    env.fail(&[
+        "outcome",
+        "D-OUT",
+        "--status",
+        "success",
+        "--evidence",
+        "x",
+        "--correct",
+        "sure",
+    ]);
+    env.fail(&[
+        "outcome",
+        "D-OUT",
+        "--status",
+        "success",
+        "--evidence",
+        "   ",
+    ]);
+    let stored: String = env
+        .conn()
+        .query_row(
+            "SELECT outcome_json FROM decisions WHERE id = 'D-OUT'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        stored.contains("\"reverted\""),
+        "failed outcome writes must not change the stored value: {stored}"
+    );
+
+    // Human override: decide the other option than the recommendation.
+    env.json(&["decide", "D-OUT-2", "b", "--json"]);
+    let view = env.json(&[
+        "outcome",
+        "D-OUT-2",
+        "--status",
+        "failure",
+        "--evidence",
+        "regression found",
+        "--correct",
+        "no",
+        "--json",
+    ]);
+    assert_eq!(view["outcome"]["option_id"], "b");
+    assert_eq!(view["outcome"]["recommended_option_id"], "a");
+    assert_eq!(view["outcome"]["human_override"], true);
+
+    let outcomes: i64 = env
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM events WHERE type = 'outcome'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(outcomes, 3, "every accepted outcome writes an event");
+}
+
+#[test]
+fn calibration_reports_overall_classes_and_buckets() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    let mut low = card("D-CAL-1", "P2", None);
+    low["class"] = json!("local_code");
+    low["recommendation"]["confidence"] = json!(50);
+    let mut mid = card("D-CAL-2", "P2", None);
+    mid["class"] = json!("local_code");
+    mid["recommendation"]["confidence"] = json!(70);
+    let mut high = card("D-CAL-3", "P2", None);
+    high["class"] = json!("architecture");
+    high["recommendation"]["confidence"] = json!(90);
+    env.report_ok(&report_payload("p1", vec![low, mid, high]));
+
+    for (id, option) in [("D-CAL-1", "a"), ("D-CAL-2", "b"), ("D-CAL-3", "a")] {
+        env.json(&["decide", id, option, "--json"]);
+    }
+
+    // No outcomes yet: accuracy is null, never 0.
+    let empty = env.json(&["calibration", "--json"]);
+    assert_eq!(empty["ok"], true);
+    assert_eq!(empty["overall"]["decided"], 3);
+    assert_eq!(empty["overall"]["with_outcome"], 0);
+    assert_eq!(empty["overall"]["accuracy"], Value::Null);
+    assert_eq!(empty["overall"]["override_rate"], Value::Null);
+    assert_eq!(empty["overall"]["rework_rate"], Value::Null);
+    assert_eq!(empty["confidence_buckets"].as_array().unwrap().len(), 4);
+
+    env.json(&[
+        "outcome",
+        "D-CAL-1",
+        "--status",
+        "success",
+        "--evidence",
+        "ci green",
+        "--correct",
+        "yes",
+        "--json",
+    ]);
+    env.json(&[
+        "outcome",
+        "D-CAL-2",
+        "--status",
+        "failure",
+        "--evidence",
+        "regression",
+        "--correct",
+        "no",
+        "--json",
+    ]);
+    env.json(&[
+        "outcome",
+        "D-CAL-3",
+        "--status",
+        "partial",
+        "--evidence",
+        "still watching",
+        "--json",
+    ]);
+
+    let view = env.json(&["calibration", "--json"]);
+    assert_eq!(view["ok"], true);
+    let overall = &view["overall"];
+    assert_eq!(overall["decided"], 3);
+    assert_eq!(overall["with_outcome"], 3);
+    assert_eq!(overall["success"], 1);
+    assert_eq!(overall["failure"], 1);
+    assert_eq!(overall["partial"], 1);
+    assert_eq!(overall["reverted"], 0);
+    assert_eq!(overall["correct"], 1);
+    assert_eq!(overall["incorrect"], 1);
+    assert_eq!(overall["unknown"], 1);
+    assert_eq!(overall["accuracy"], 0.5);
+    assert_eq!(overall["override_rate"], 0.333);
+    assert_eq!(overall["rework_rate"], 0.0);
+    assert_eq!(overall["auto_applied"], 0);
+
+    let classes = view["classes"].as_array().unwrap();
+    assert_eq!(classes.len(), 2);
+    assert_eq!(classes[0]["class"], "architecture");
+    assert_eq!(classes[0]["decided"], 1);
+    assert_eq!(classes[0]["unknown"], 1);
+    assert_eq!(classes[0]["accuracy"], Value::Null);
+    assert_eq!(classes[0]["rework_rate"], 0.0);
+    assert_eq!(classes[1]["class"], "local_code");
+    assert_eq!(classes[1]["decided"], 2);
+    assert_eq!(classes[1]["accuracy"], 0.5);
+    assert_eq!(classes[1]["override_rate"], 0.5);
+    assert_eq!(classes[1]["rework_rate"], 0.0);
+
+    let buckets = view["confidence_buckets"].as_array().unwrap();
+    let bucket = |name: &str| {
+        buckets
+            .iter()
+            .find(|bucket| bucket["bucket"] == name)
+            .unwrap()
+    };
+    assert_eq!(bucket("0-59")["decided"], 1);
+    assert_eq!(bucket("0-59")["accuracy"], 1.0);
+    assert_eq!(bucket("0-59")["rework_rate"], 0.0);
+    assert_eq!(bucket("60-79")["decided"], 1);
+    assert_eq!(bucket("60-79")["accuracy"], 0.0);
+    assert_eq!(bucket("80-100")["decided"], 1);
+    assert_eq!(bucket("80-100")["accuracy"], Value::Null);
+    assert_eq!(bucket("unknown")["decided"], 0);
+
+    let filtered = env.json(&["calibration", "--project", "p1", "--json"]);
+    assert_eq!(filtered["overall"]["decided"], 3);
+    env.fail(&["calibration", "--project", "missing"]);
+}
+
+#[test]
+fn calibration_reports_rework_rate_for_reverted_outcomes() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    let mut low = card("D-RW-1", "P2", None);
+    low["class"] = json!("local_code");
+    low["recommendation"]["confidence"] = json!(50);
+    let mut high = card("D-RW-2", "P2", None);
+    high["class"] = json!("local_code");
+    high["recommendation"]["confidence"] = json!(90);
+    env.report_ok(&report_payload("p1", vec![low, high]));
+    env.json(&["decide", "D-RW-1", "a", "--json"]);
+    env.json(&["decide", "D-RW-2", "a", "--json"]);
+
+    // No outcome yet: rework_rate is null, never 0.
+    let empty = env.json(&["calibration", "--json"]);
+    assert_eq!(empty["overall"]["with_outcome"], 0);
+    assert_eq!(empty["overall"]["rework_rate"], Value::Null);
+    assert_eq!(empty["classes"][0]["rework_rate"], Value::Null);
+
+    env.json(&[
+        "outcome",
+        "D-RW-1",
+        "--status",
+        "success",
+        "--evidence",
+        "shipped",
+        "--correct",
+        "yes",
+        "--json",
+    ]);
+    env.json(&[
+        "outcome",
+        "D-RW-2",
+        "--status",
+        "reverted",
+        "--evidence",
+        "rolled back",
+        "--correct",
+        "no",
+        "--json",
+    ]);
+
+    let view = env.json(&["calibration", "--json"]);
+    let overall = &view["overall"];
+    assert_eq!(overall["with_outcome"], 2);
+    assert_eq!(overall["reverted"], 1);
+    assert_eq!(overall["rework_rate"], 0.5);
+    assert_eq!(view["classes"][0]["rework_rate"], 0.5);
+
+    let buckets = view["confidence_buckets"].as_array().unwrap();
+    let bucket = |name: &str| {
+        buckets
+            .iter()
+            .find(|bucket| bucket["bucket"] == name)
+            .unwrap()
+    };
+    assert_eq!(bucket("0-59")["rework_rate"], 0.0);
+    assert_eq!(bucket("80-100")["rework_rate"], 1.0);
+    assert_eq!(bucket("unknown")["rework_rate"], Value::Null);
+
+    let human = env.run(&["calibration"]);
+    assert!(human.status.success());
+    let text = String::from_utf8_lossy(&human.stdout);
+    assert!(
+        text.contains("rework 50.0%"),
+        "human calibration must show rework percentage: {text}"
+    );
+}
+
+#[test]
+fn doctor_no_longer_warns_about_windows_used() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.conn()
+        .execute(
+            "INSERT INTO attention_days(date, windows_planned, windows_used)
+             VALUES('2026-12-13', 4, 9)",
+            [],
+        )
+        .unwrap();
+
+    let output = env.run_with_env(&["doctor", "--json"], &[("PORTFOLIO_NOW", NOW_DECISION)]);
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(view["ok"], true, "doctor must not block on window usage");
+    let text = view.to_string();
+    assert!(
+        !text.contains("windows"),
+        "doctor must not report window quota warnings: {view}"
     );
 }
 
@@ -2418,7 +3175,46 @@ fn serve_due_endpoint_is_read_only() {
         before,
         "GET /api/due must not write batches, attention or events"
     );
-    assert_eq!(meta_count(&env.db), meta_before, "GET /api/due must not write meta");
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "GET /api/due must not write meta"
+    );
+}
+
+#[test]
+fn serve_calibration_endpoint_is_read_only() {
+    let env = Env::new();
+    env.init_demo();
+    let serve = Serve::start(&env);
+    let before = table_counts(&env.db);
+    let meta_before = meta_count(&env.db);
+
+    let calibration = serve.get("/api/calibration");
+    assert_eq!(calibration.status, 200);
+    let view = calibration.json();
+    assert_eq!(view["ok"], true);
+    assert!(view["overall"].is_object());
+    assert!(view["classes"].is_array());
+    assert_eq!(view["confidence_buckets"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        table_counts(&env.db),
+        before,
+        "GET /api/calibration must not write batches, attention or events"
+    );
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "GET /api/calibration must not write meta"
+    );
+
+    let filtered = serve.get("/api/calibration?project=demo-b");
+    assert_eq!(filtered.status, 200);
+    assert_eq!(filtered.json()["ok"], true);
+
+    let missing = serve.get("/api/calibration?project=missing");
+    assert_eq!(missing.status, 400);
+    assert_eq!(missing.json()["ok"], false);
 }
 
 #[test]
@@ -2967,4 +3763,673 @@ fn doctor_errors_on_agent_overflow_and_duplicate_roles() {
             .contains("duplicate agent role \"backend\"")),
         "errors: {errors:?}"
     );
+}
+
+// --- M3 workspace / open / backlog / outcome artifacts --------------------
+
+fn project_entry<'a>(view: &'a Value, id: &str) -> &'a Value {
+    view["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|project| project["id"] == id)
+        .unwrap_or_else(|| panic!("project {id} missing from view"))
+}
+
+fn decision_entry<'a>(items: &'a [Value], id: &str) -> &'a Value {
+    items
+        .iter()
+        .find(|decision| decision["id"] == id)
+        .unwrap_or_else(|| panic!("decision {id} missing: {items:?}"))
+}
+
+#[test]
+fn schema_v2_database_auto_migrates_to_v3_with_null_workspace() {
+    let env = Env::new();
+    let conn = rusqlite::Connection::open(&env.db).unwrap();
+    conn.execute_batch(include_str!("../migrations/001_init.sql"))
+        .unwrap();
+    conn.execute_batch(include_str!("../migrations/002_decision_quality.sql"))
+        .unwrap();
+    conn.execute(
+        "INSERT INTO projects(id, name, status, phase, goal, autonomy_level, state_json,
+                              is_demo, created_at, updated_at)
+         VALUES('p1','P1','active','new','g','L0','{\"summary\":\"ok\"}',0,
+                '2026-12-12T12:00:00+08:00','2026-12-12T12:00:00+08:00')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    // Any command opens the database and must apply 003 before reading rows.
+    let list = env.json(&["project", "list", "--json"]);
+    assert_eq!(list["ok"], true);
+    assert_eq!(list["projects"][0]["workspace"], Value::Null);
+
+    let version: String = env
+        .conn()
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, "3");
+    let workspace: Option<String> = env
+        .conn()
+        .query_row(
+            "SELECT workspace FROM projects WHERE id = 'p1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(workspace.is_none(), "old projects keep workspace=NULL");
+
+    // Second run is a no-op, not a duplicate ALTER TABLE.
+    let again = env.json(&["project", "list", "--json"]);
+    assert_eq!(again["ok"], true);
+    let version: String = env
+        .conn()
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, "3");
+}
+
+#[test]
+fn project_workspace_add_update_views_and_validation() {
+    let env = Env::new();
+    env.run(&["init"]);
+
+    let ws1 = env.dir.path().join("repo one");
+    fs::create_dir_all(&ws1).unwrap();
+    let ws1_canon = fs::canonicalize(&ws1).unwrap().display().to_string();
+    let added = env.run(&[
+        "project",
+        "add",
+        "--id",
+        "p1",
+        "--name",
+        "P1",
+        "--goal",
+        "g",
+        "--workspace",
+        ws1.to_str().unwrap(),
+    ]);
+    assert!(
+        added.status.success(),
+        "project add --workspace failed: {}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+
+    let show = env.json(&["project", "show", "p1", "--json"]);
+    assert_eq!(show["project"]["workspace"], ws1_canon);
+    let list = env.json(&["project", "list", "--json"]);
+    assert_eq!(project_entry(&list, "p1")["workspace"], ws1_canon);
+    let today = env.json(&["today", "--json"]);
+    assert_eq!(project_entry(&today, "p1")["workspace"], ws1_canon);
+
+    // Project JSON accepts workspace too.
+    let ws2 = env.dir.path().join("repo-two");
+    fs::create_dir_all(&ws2).unwrap();
+    let ws2_canon = fs::canonicalize(&ws2).unwrap().display().to_string();
+    env.add_project_with_file("p2", &json!({"workspace": ws2.to_str().unwrap()}));
+    let show = env.json(&["project", "show", "p2", "--json"]);
+    assert_eq!(show["project"]["workspace"], ws2_canon);
+
+    // Relative, missing, and file paths are rejected and never created.
+    let relative = env.fail(&[
+        "project",
+        "add",
+        "--id",
+        "p3",
+        "--name",
+        "P3",
+        "--goal",
+        "g",
+        "--workspace",
+        "relative/dir",
+    ]);
+    assert!(
+        String::from_utf8_lossy(&relative.stderr).contains("absolute"),
+        "relative workspace must be rejected"
+    );
+    let missing = env.dir.path().join("missing-workspace");
+    let rejected = env.fail(&[
+        "project",
+        "add",
+        "--id",
+        "p3",
+        "--name",
+        "P3",
+        "--goal",
+        "g",
+        "--workspace",
+        missing.to_str().unwrap(),
+    ]);
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not exist"));
+    assert!(!missing.exists(), "workspace must not be created");
+    let file = env.dir.path().join("not-a-dir");
+    fs::write(&file, "x").unwrap();
+    let rejected = env.fail(&[
+        "project",
+        "add",
+        "--id",
+        "p3",
+        "--name",
+        "P3",
+        "--goal",
+        "g",
+        "--workspace",
+        file.to_str().unwrap(),
+    ]);
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("not a directory"));
+    assert!(env.fail(&["project", "show", "p3"]).status.code() == Some(1));
+
+    // Update: set, keep when omitted, clear with "", clear with JSON null.
+    let ws3 = env.dir.path().join("repo-three");
+    fs::create_dir_all(&ws3).unwrap();
+    let ws3_canon = fs::canonicalize(&ws3).unwrap().display().to_string();
+    let updated = env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--workspace",
+        ws3.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(updated["project"]["workspace"], ws3_canon);
+    let renamed = env.json(&["project", "update", "p1", "--name", "Renamed", "--json"]);
+    assert_eq!(renamed["project"]["workspace"], ws3_canon);
+    let cleared = env.json(&["project", "update", "p1", "--workspace", "", "--json"]);
+    assert_eq!(cleared["project"]["workspace"], Value::Null);
+
+    let file_ws = env.write_payload(&json!({"workspace": ws1.to_str().unwrap()}));
+    let from_file = env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--file",
+        file_ws.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(from_file["project"]["workspace"], ws1_canon);
+    let file_null = env.write_payload(&json!({"workspace": null}));
+    let cleared = env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--file",
+        file_null.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(cleared["project"]["workspace"], Value::Null);
+
+    // A rejected update leaves the stored workspace untouched.
+    env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--workspace",
+        ws3.to_str().unwrap(),
+        "--json",
+    ]);
+    let rejected = env.fail(&[
+        "project",
+        "update",
+        "p1",
+        "--workspace",
+        missing.to_str().unwrap(),
+    ]);
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not exist"));
+    let show = env.json(&["project", "show", "p1", "--json"]);
+    assert_eq!(show["project"]["workspace"], ws3_canon);
+}
+
+#[test]
+fn open_prints_quoted_command_and_rejects_missing_workspace() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+
+    let missing = env.fail(&["open", "p1", "--json"]);
+    let text = String::from_utf8_lossy(&missing.stdout);
+    assert!(text.contains("has no workspace"), "got {text}");
+    assert!(text.contains("cs project update p1 --workspace"));
+    assert!(
+        env.fail(&["open", "nope", "--json"])
+            .stdout
+            .windows(9)
+            .any(|window| window == b"not found")
+    );
+
+    // A workspace containing a single quote must be shell-escaped.
+    let ws = env.dir.path().join("it's repo");
+    fs::create_dir_all(&ws).unwrap();
+    let ws_canon = fs::canonicalize(&ws).unwrap().display().to_string();
+    env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--workspace",
+        ws.to_str().unwrap(),
+        "--json",
+    ]);
+
+    let view = env.json(&["open", "p1", "--json"]);
+    assert_eq!(view["ok"], true);
+    assert_eq!(view["project_id"], "p1");
+    assert_eq!(view["workspace"], ws_canon);
+    assert_eq!(view["executed"], false);
+    let quoted = format!("'{}'", ws_canon.replace('\'', "'\\''"));
+    let expected = format!("cd {quoted} && dsh web");
+    assert_eq!(view["command"], expected);
+
+    let raw = env.run(&["open", "p1"]);
+    assert!(raw.status.success());
+    assert_eq!(String::from_utf8_lossy(&raw.stdout).trim(), expected);
+}
+
+#[test]
+fn open_exec_spawns_dsh_in_workspace_and_returns_immediately() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let env = Env::new();
+    env.run(&["init"]);
+    let ws = env.dir.path().join("spawn-ws");
+    fs::create_dir_all(&ws).unwrap();
+    let ws_canon = fs::canonicalize(&ws).unwrap().display().to_string();
+    env.add_project("p1");
+    env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--workspace",
+        ws.to_str().unwrap(),
+        "--json",
+    ]);
+
+    let out = env.dir.path().join("dsh-out.txt");
+    let stub = env.dir.path().join("dsh-stub");
+    fs::write(
+        &stub,
+        "#!/bin/sh\npwd > \"$CS_DSH_OUT\"\nprintf '%s\\n' \"$@\" >> \"$CS_DSH_OUT\"\nsleep 2\n",
+    )
+    .unwrap();
+    let mut permissions = fs::metadata(&stub).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&stub, permissions).unwrap();
+
+    // The stub sleeps for two seconds; the command must still return at once.
+    let started = Instant::now();
+    let view = env.json_with_env(
+        &["open", "p1", "--exec", "--json"],
+        &[
+            ("CS_DSH_BIN", stub.to_str().unwrap()),
+            ("CS_DSH_OUT", out.to_str().unwrap()),
+        ],
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "open --exec must not wait for the child"
+    );
+    assert_eq!(view["ok"], true);
+    assert_eq!(view["executed"], true);
+    assert!(view["pid"].as_u64().unwrap() > 0);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let lines = loop {
+        if let Ok(raw) = fs::read_to_string(&out) {
+            let lines: Vec<String> = raw.lines().map(str::to_string).collect();
+            if lines.len() >= 2 {
+                break lines;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "stub dsh did not report cwd/args"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(lines[0], ws_canon, "dsh must run inside the workspace");
+    assert_eq!(lines[1], "web");
+
+    let missing = env.run_with_env(
+        &["open", "p1", "--exec"],
+        &[("CS_DSH_BIN", "/nonexistent/cs-dsh-missing")],
+    );
+    assert!(!missing.status.success());
+    let text = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        text.contains("CS_DSH_BIN") || text.contains("dsh"),
+        "missing executable must explain the seam: {text}"
+    );
+}
+
+#[test]
+fn backlog_lists_open_deferred_history_filters_and_is_read_only() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.add_project("p2");
+    let ws = env.dir.path().join("p1-ws");
+    fs::create_dir_all(&ws).unwrap();
+    let ws_canon = fs::canonicalize(&ws).unwrap().display().to_string();
+    env.json(&[
+        "project",
+        "update",
+        "p1",
+        "--workspace",
+        ws.to_str().unwrap(),
+        "--json",
+    ]);
+
+    env.report_ok(&report_payload(
+        "p1",
+        vec![
+            card("D-LOW", "P2", None),
+            card("D-HIGH", "P1", Some("2030-03-01T09:00:00+08:00")),
+            card("D-DEF", "P1", Some("2030-06-01T09:00:00+08:00")),
+        ],
+    ));
+    env.report_ok(&report_payload("p1", vec![card("D-DONE", "P2", None)]));
+    env.report_ok(&report_payload(
+        "p2",
+        vec![card("D-OTHER", "P0", Some("2030-02-01T09:00:00+08:00"))],
+    ));
+
+    env.json(&["decide", "D-DONE", "a", "--json"]);
+    env.json(&[
+        "outcome",
+        "D-DONE",
+        "--status",
+        "success",
+        "--evidence",
+        "CI green",
+        "--task",
+        "T-123",
+        "--pr",
+        "https://example.test/pr/9",
+        "--commit",
+        "abc123",
+        "--link",
+        "https://example.test/log",
+        "--json",
+    ]);
+    env.json(&[
+        "defer",
+        "D-DEF",
+        "--until",
+        "2030-06-01T09:00:00+08:00",
+        "--reason",
+        "later",
+        "--json",
+    ]);
+    // Planning writes batches/attention; measure read-only behaviour afterwards.
+    env.json(&["today", "--json"]);
+
+    let backlog = env.json(&["backlog", "--json"]);
+    assert_eq!(backlog["ok"], true);
+    assert_eq!(
+        backlog["open"].as_array().unwrap().len(),
+        4,
+        "open + deferred must not be hidden by the current batch: {backlog}"
+    );
+    let open: Vec<&str> = backlog["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|decision| decision["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(open, vec!["D-OTHER", "D-HIGH", "D-DEF", "D-LOW"]);
+    assert_eq!(backlog["counts"]["open"], 3);
+    assert_eq!(backlog["counts"]["deferred"], 1);
+    assert_eq!(backlog["counts"]["history"], 1);
+    assert_eq!(backlog["counts"]["returned_history"], 1);
+    assert_eq!(
+        decision_entry(backlog["open"].as_array().unwrap(), "D-DEF")["deadline"],
+        "2030-06-01T09:00:00+08:00"
+    );
+    assert_eq!(
+        decision_entry(backlog["open"].as_array().unwrap(), "D-DEF")["status"],
+        "deferred"
+    );
+    let p1_high = decision_entry(backlog["open"].as_array().unwrap(), "D-HIGH");
+    assert_eq!(p1_high["project_name"], "Test project");
+    assert_eq!(p1_high["project_status"], "active");
+    assert_eq!(p1_high["workspace"], ws_canon);
+    assert_eq!(
+        decision_entry(backlog["open"].as_array().unwrap(), "D-OTHER")["workspace"],
+        Value::Null
+    );
+
+    let history = backlog["history"].as_array().unwrap();
+    assert_eq!(history.len(), 1);
+    let done = decision_entry(history, "D-DONE");
+    assert_eq!(done["outcome"]["status"], "success");
+    assert_eq!(done["outcome"]["artifacts"]["task"], "T-123");
+    assert_eq!(
+        done["outcome"]["artifacts"]["pr"],
+        "https://example.test/pr/9"
+    );
+    assert_eq!(done["outcome"]["artifacts"]["commit"], "abc123");
+    assert_eq!(
+        done["outcome"]["artifacts"]["links"],
+        json!(["https://example.test/log"])
+    );
+
+    env.json(&["decide", "D-HIGH", "a", "--json"]);
+    env.json(&[
+        "outcome",
+        "D-HIGH",
+        "--status",
+        "partial",
+        "--evidence",
+        "half",
+        "--json",
+    ]);
+    let limited = env.json(&["backlog", "--limit", "1", "--json"]);
+    assert_eq!(limited["counts"]["history"], 2);
+    assert_eq!(limited["counts"]["returned_history"], 1);
+    assert_eq!(limited["history"].as_array().unwrap().len(), 1);
+    assert_eq!(limited["history"][0]["id"], "D-HIGH");
+    assert!(limited["history"][0]["outcome"]["artifacts"].is_object());
+
+    let filtered = env.json(&["backlog", "--project", "p2", "--json"]);
+    assert_eq!(filtered["open"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["open"][0]["id"], "D-OTHER");
+    assert_eq!(filtered["history"].as_array().unwrap().len(), 0);
+    assert_eq!(filtered["counts"]["history"], 0);
+
+    let missing = env.fail(&["backlog", "--project", "nope", "--json"]);
+    assert!(String::from_utf8_lossy(&missing.stdout).contains("not found"));
+    let zero = env.fail(&["backlog", "--limit", "0", "--json"]);
+    assert!(String::from_utf8_lossy(&zero.stdout).contains("between 1 and 100"));
+    let too_many = env.fail(&["backlog", "--limit", "101", "--json"]);
+    assert!(String::from_utf8_lossy(&too_many.stdout).contains("between 1 and 100"));
+
+    let before = table_counts(&env.db);
+    let meta_before = meta_count(&env.db);
+    let read = env.json(&["backlog", "--json"]);
+    assert_eq!(read["ok"], true);
+    assert_eq!(
+        table_counts(&env.db),
+        before,
+        "backlog must not write batches, attention or events"
+    );
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "backlog must not write meta"
+    );
+}
+
+#[test]
+fn outcome_artifacts_round_trip_and_legacy_outcomes_still_read() {
+    let env = Env::new();
+    env.run(&["init"]);
+    env.add_project("p1");
+    env.report_ok(&report_payload("p1", vec![card("D-ART", "P2", None)]));
+    env.json(&["decide", "D-ART", "a", "--json"]);
+
+    let view = env.json(&[
+        "outcome",
+        "D-ART",
+        "--status",
+        "success",
+        "--evidence",
+        "CI green",
+        "--correct",
+        "yes",
+        "--task",
+        " T-7 ",
+        "--pr",
+        " https://example.test/pr/7 ",
+        "--commit",
+        "deadbeef",
+        "--link",
+        "https://example.test/a",
+        "--link",
+        " https://example.test/b ",
+        "--json",
+    ]);
+    assert_eq!(view["outcome"]["artifacts"]["task"], "T-7");
+    assert_eq!(
+        view["outcome"]["artifacts"]["pr"],
+        "https://example.test/pr/7"
+    );
+    assert_eq!(view["outcome"]["artifacts"]["commit"], "deadbeef");
+    assert_eq!(
+        view["outcome"]["artifacts"]["links"],
+        json!(["https://example.test/a", "https://example.test/b"])
+    );
+
+    let decisions = env.json(&["decisions", "--project", "p1", "--json"]);
+    let art = decision_entry(decisions["decisions"].as_array().unwrap(), "D-ART");
+    assert_eq!(art["outcome"]["artifacts"]["task"], "T-7");
+
+    // More than 20 links is rejected before writing, leaving the outcome intact.
+    let mut args: Vec<String> = vec![
+        "outcome".into(),
+        "D-ART".into(),
+        "--status".into(),
+        "failure".into(),
+        "--evidence".into(),
+        "too many".into(),
+    ];
+    for index in 0..21 {
+        args.push("--link".into());
+        args.push(format!("https://example.test/{index}"));
+    }
+    args.push("--json".into());
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let rejected = env.fail(&refs);
+    assert!(String::from_utf8_lossy(&rejected.stdout).contains("at most 20"));
+    let decisions = env.json(&["decisions", "--project", "p1", "--json"]);
+    let art = decision_entry(decisions["decisions"].as_array().unwrap(), "D-ART");
+    assert_eq!(art["outcome"]["status"], "success");
+    assert_eq!(art["outcome"]["artifacts"]["task"], "T-7");
+
+    // New writes always carry an artifacts object, even with no flags.
+    let view = env.json(&[
+        "outcome",
+        "D-ART",
+        "--status",
+        "success",
+        "--evidence",
+        "no artefacts",
+        "--json",
+    ]);
+    assert_eq!(view["outcome"]["artifacts"]["task"], Value::Null);
+    assert_eq!(view["outcome"]["artifacts"]["pr"], Value::Null);
+    assert_eq!(view["outcome"]["artifacts"]["commit"], Value::Null);
+    assert_eq!(view["outcome"]["artifacts"]["links"], json!([]));
+
+    // Legacy rows written before M3 have no artifacts key; reading still works.
+    env.conn()
+        .execute(
+            "UPDATE decisions SET outcome_json = ?2 WHERE id = 'D-ART'",
+            rusqlite::params![
+                "ignored",
+                r#"{"status":"success","evidence":"legacy","recorded_at":"2026-12-13T10:00:00+08:00"}"#
+            ],
+        )
+        .unwrap();
+    let decisions = env.json(&["decisions", "--project", "p1", "--json"]);
+    let art = decision_entry(decisions["decisions"].as_array().unwrap(), "D-ART");
+    assert_eq!(art["outcome"]["status"], "success");
+    assert_eq!(art["outcome"]["evidence"], "legacy");
+    assert!(art["outcome"].get("artifacts").is_none() || art["outcome"]["artifacts"].is_null());
+    let backlog = env.json(&["backlog", "--json"]);
+    assert_eq!(backlog["history"][0]["outcome"]["evidence"], "legacy");
+}
+
+#[test]
+fn serve_backlog_endpoint_matches_cli_and_is_read_only() {
+    let env = Env::new();
+    env.init_demo();
+    let serve = Serve::start(&env);
+    let before = table_counts(&env.db);
+    let meta_before = meta_count(&env.db);
+
+    let response = serve.get("/api/backlog");
+    assert_eq!(response.status, 200);
+    let view = response.json();
+    assert_eq!(view["ok"], true);
+    assert!(view["open"].is_array());
+    assert!(view["history"].is_array());
+    assert!(view["counts"]["history"].as_i64().is_some());
+    assert_eq!(
+        table_counts(&env.db),
+        before,
+        "GET /api/backlog must not write batches, attention or events"
+    );
+    assert_eq!(
+        meta_count(&env.db),
+        meta_before,
+        "GET /api/backlog must not write meta"
+    );
+
+    let cli = env.json(&["backlog", "--json"]);
+    assert_eq!(view["counts"], cli["counts"]);
+    assert_eq!(
+        view["open"].as_array().unwrap().len(),
+        cli["open"].as_array().unwrap().len()
+    );
+
+    let filtered = serve.get("/api/backlog?project=demo-b");
+    assert_eq!(filtered.status, 200);
+    let filtered = filtered.json();
+    assert_eq!(filtered["ok"], true);
+    assert!(
+        filtered["open"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|decision| decision["project_id"] == "demo-b")
+    );
+    assert_eq!(filtered["history"].as_array().unwrap().len(), 0);
+
+    let limited = serve.get("/api/backlog?limit=1");
+    assert_eq!(limited.status, 200);
+    assert!(
+        limited.json()["counts"]["returned_history"]
+            .as_i64()
+            .unwrap()
+            <= 1
+    );
+
+    for path in [
+        "/api/backlog?project=missing",
+        "/api/backlog?limit=0",
+        "/api/backlog?limit=101",
+        "/api/backlog?limit=abc",
+    ] {
+        let response = serve.get(path);
+        assert_eq!(response.status, 400, "{path} must be rejected");
+        assert_eq!(response.json()["ok"], false);
+    }
 }

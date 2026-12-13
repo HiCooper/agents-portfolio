@@ -98,25 +98,19 @@ pub fn run(cli: &Cli, conn: &Connection, dry_run: bool, force: bool) -> Result<i
 }
 
 fn message(due: &Value) -> (String, String) {
-    let key = due
-        .get("notify_key")
+    let kind = due
+        .get("notify_kind")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let pending = due
-        .get("pending_batch")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    let open = due
-        .get("open_decisions")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    let p0 = due.get("p0").and_then(Value::as_i64).unwrap_or(0);
-    let body = if key.ends_with(":audit") {
-        format!("今日审计待关闭；打开 {COCKPIT_URL} 处理")
-    } else if key.ends_with(":decision") {
-        format!("当前批 {pending} 张决策，共 {open} 个待决策；打开 {COCKPIT_URL}")
-    } else {
-        format!("有 {p0} 个 P0 待决策；打开 {COCKPIT_URL}")
+    let reason = due
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let body = match kind {
+        "audit" => format!("今日审计待关闭；打开 {COCKPIT_URL} 处理"),
+        "overdue" | "due" => format!("组合{reason}决策；打开 {COCKPIT_URL}"),
+        "p0" => format!("{reason}；打开 {COCKPIT_URL}"),
+        _ => format!("{reason}；打开 {COCKPIT_URL}"),
     };
     (TITLE.to_string(), body)
 }
@@ -147,9 +141,9 @@ fn send(title: &str, body: &str) -> SendOutcome {
             output.status,
             String::from_utf8_lossy(&output.stderr).trim()
         )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => SendOutcome::Unavailable(
-            format!("未找到 {binary}（需要 macOS osascript）；未发送"),
-        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            SendOutcome::Unavailable(format!("未找到 {binary}（需要 macOS osascript）；未发送"))
+        }
         Err(error) => SendOutcome::Failed(error.to_string()),
     }
 }
@@ -178,7 +172,7 @@ fn human(value: &Value) -> String {
         .unwrap_or_default();
     match value.get("reason").and_then(Value::as_str).unwrap_or("") {
         "quiet" => "quiet: 当前无需提醒".to_string(),
-        "duplicate" => format!("skipped: 本窗口已提醒 ({key})"),
+        "duplicate" => format!("skipped: 同一提醒已发送 ({key})"),
         "dry-run" => format!(
             "dry-run: {}\n{}\nkey: {key}",
             text(value, "title"),

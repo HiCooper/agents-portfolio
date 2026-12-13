@@ -63,10 +63,12 @@ pub fn run(
             "id": decision.get("id").cloned().unwrap_or(Value::Null),
             "title": decision.get("title").cloned().unwrap_or(Value::Null),
             "status": row_status,
+            "class": decision.get("class").cloned().unwrap_or(Value::Null),
             "priority": decision.get("priority").cloned().unwrap_or(Value::Null),
             "deadline": decision.get("deadline").cloned().unwrap_or(Value::Null),
             "batch_id": decision.get("batch_id").cloned().unwrap_or(Value::Null),
             "decided": decision.get("decided").cloned().unwrap_or(Value::Null),
+            "outcome": decision.get("outcome").cloned().unwrap_or(Value::Null),
         });
         if row_status == "deferred" {
             entry["deferred_until"] = decision.get("deadline").cloned().unwrap_or(Value::Null);

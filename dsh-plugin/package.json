@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Captain panel in the DSH Web sidebar: current batch, all pending decisions, history, and DSH sessions waiting for human input.",
+  "description": "Captain panel in the DSH Web sidebar: current batch, all pending decisions, history, DSH sessions waiting for human input, and bounded session custody.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -13,6 +16,7 @@
   "files": [
     "index.js",
     "client.js",
+    "custody.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

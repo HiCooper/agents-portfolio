@@ -89,6 +89,41 @@ V1 改为：**决策为中心，质量优先，渐进授权。**
 - 置信度阈值与证据完整度达标；
 - 不自动做产品取舍。
 
+## M5 — 会话托管（v1 已实现，DSH）
+
+**目标**：船长从「决策队列页面」升级为「会话托管者」。用户用 team-mode 开项目后，把 session id（Claude Code / DSH Session）交给船长；船长监听该会话，小事在授权范围内代回复，关键决策升级给用户。
+
+**v1 实现（2026-12-13，DSH）**：
+
+- 插件「Custody」页签 attach / release DSH 会话；attention 行可直接 attach（L1）。
+- L1 只观察/提醒；L2 用会话自己的模型路由回答低风险 `user-questions/request`，确定性门禁拦截生产/迁移/删除/对外/凭据/权限/花钱/产品取舍/plan review/多选。
+- 审批默认全部升级；只有 custody 条目显式配置 `auto_approve_tools` 且模型判定 low-risk 才返回 `allowed-once`。
+- 每次回答/升级写 `~/.dsh/portfolio/custody-log.jsonl`；注册表 `~/.dsh/portfolio/custody.json`（0600，`PORTFOLIO_CUSTODY_FILE` 可覆盖）。
+- 单测覆盖 store、门禁、答案校验、流解析与 L1/L2 委托；8799 测试 profile 走查 attach/release、390px、暗色、console 0 error。
+
+**仍未实现**：
+
+- Claude Code 会话的读取/写回适配器（目前只有 DSH）。
+- 自由文本 `other` pending input 的自动回复。
+- 托管升级的 macOS 通知（v1 依赖 DSH 红点/attention 区）。
+- 托管注册表还不是 `cs` 的一部分；它只是运行时交互状态，决策事实仍在 `cs`。
+
+范围：
+
+- **会话适配器**：DSH Session（pendingInput / 上下文 / 回复 / 审批）、Claude Code session（转录读取 + 用户参与的写回）；统一能力声明，缺能力时降级为发现/提醒，不假装已托管。
+- **托管生命周期**：attach / watch / classify / act / release；多会话隔离、状态汇总与 kill switch。
+- **授权**：autonomy × risk_caps × envelope；L1 观察、L2 低风险代回复、L3 逐类扩权；R3、不可逆、对外、产品取舍永远人工。
+- **通知**：DSH 红点 + 会话条目 + macOS 通知 + 必要时 `cs report` 决策卡；同一请求去重，quiet 只留 R3/逾期/P0。
+- **审计**：每次代回复/升级留痕；不新增 `cs` 之外的私有状态；会话记录是第一手审计。
+- **`cs`**：评估是否需要 session 维度的只读视图与事件记录；不改变现有 decision 语义。
+
+验收：
+
+- 给出 session id 后能报告适配器能力并进入监听；不可用时明确降级，不假装代回复。
+- L2 下低风险小事可代回复并留痕；R3/超范围请求全部升级。
+- 通知不重复、不轰炸；release 能停止并汇总。
+- 不自动执行 `cs` 决策默认动作；R3 自动执行次数 = 0。
+
 ## 非目标
 
 - 远程/多用户/登录/云同步

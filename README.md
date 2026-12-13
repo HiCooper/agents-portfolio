@@ -2,6 +2,8 @@
 
 确定性的「组合状态 + 决策管理 + 审计」命令行工具。Rust + SQLite，单 binary `cs`，不调用 LLM，不做自动执行。
 
+> **船长的定位（M5 v1 已实现，DSH 会话）**：会话托管。用户把 DSH 的 session id 交给船长，船长监听会话；L1 只提醒，L2 自动回答低风险提问，审批默认升级。`cs` 仍是确定性的状态与决策层。Claude Code 会话的写回适配器尚未实现，目前只支持 DSH。
+
 ## 架构
 
 ```
@@ -61,7 +63,8 @@ cs demo reset
 - 页面：待决策/已决策/到期/当前批概览；当前批 / 全部待决策 / 历史；非当前批卡也能打开、拍板、延期；R3 二次确认。
 - 数据通过 Host `POST /api/portfolio` 调 `cs`（`today --peek` / `backlog` / `decide` / `defer`），不依赖 `cs serve` 或 8765。
 - 历史显示 outcome 与 `task` / `PR` / `commit` / links；没有证据不写，不自动执行。
-- 自动发现 DSH 中 `pendingInput` 为 approval/question/other 的会话：页面列出「需要你处理的会话」，侧栏船长图标带红点；点击打开原会话。不读会话正文、不自动回答/审批、不写 `cs`。
+- 自动发现 DSH 中 `pendingInput` 为 approval/question/other 的会话：页面列出「需要你处理的会话」，侧栏船长图标带红点；点击打开原会话。发现层不读会话正文、不写 `cs`。
+- 会话托管（Custody 页签）：attach / release DSH 会话；L1 只提醒，L2 用该会话自己的模型路由自动回答低风险提问，审批默认升级；每次回答/升级写入 `~/.dsh/portfolio/custody-log.jsonl`。托管注册表在 `~/.dsh/portfolio/custody.json`（`PORTFOLIO_CUSTODY_FILE` 可覆盖）。
 
 安装到 DSH web profile（本地 link，重启 DSH 后生效）：
 

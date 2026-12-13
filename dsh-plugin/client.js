@@ -114,6 +114,32 @@ window.__ModuleLoader__.load({
       attentionApproval: 'Approval',
       attentionQuestion: 'Question',
       attentionOther: 'Input',
+      tabCustody: 'Custody ({count})',
+      custodyTitle: 'Session custody',
+      custodyHint: 'Attach a DSH session. L1 only reminds you; L2 answers low-risk questions automatically. Approvals always wait for you.',
+      custodySession: 'Session ID',
+      custodyAutonomy: 'Autonomy',
+      custodyAttach: 'Attach',
+      custodyAttaching: 'Attaching…',
+      custodyRelease: 'Release',
+      custodyReleasing: 'Releasing…',
+      custodyEmpty: 'No sessions are custodied yet.',
+      custodyL1: 'L1 observe',
+      custodyL2: 'L2 low-risk',
+      custodyProject: 'Project',
+      custodyUnregistered: 'Unregistered project',
+      custodyAttached: 'Custodied',
+      custodyLog: 'Recent captain actions',
+      custodyNoLog: 'No actions yet.',
+      custodyAttachFailed: 'Attach failed: {message}',
+      custodyReleaseFailed: 'Release failed: {message}',
+      custodyUpdateFailed: 'Policy update failed: {message}',
+      custodyActionAnswered: 'Answered',
+      custodyActionEscalated: 'Escalated',
+      custodyActionAllowed: 'Allowed once',
+      custodyActionError: 'Error',
+      custodyQuestion: 'Question',
+      custodyApproval: 'Approval',
     }
 
     const ZH = {
@@ -201,6 +227,32 @@ window.__ModuleLoader__.load({
       attentionApproval: '审批',
       attentionQuestion: '回答',
       attentionOther: '输入',
+      tabCustody: '托管 ({count})',
+      custodyTitle: '会话托管',
+      custodyHint: '把 DSH 会话交给船长。L1 只提醒；L2 自动回答低风险问题；审批始终等你。',
+      custodySession: '会话 ID',
+      custodyAutonomy: '授权',
+      custodyAttach: '托管',
+      custodyAttaching: '托管中…',
+      custodyRelease: '解除',
+      custodyReleasing: '解除中…',
+      custodyEmpty: '还没有托管中的会话。',
+      custodyL1: 'L1 观察',
+      custodyL2: 'L2 低风险',
+      custodyProject: '项目',
+      custodyUnregistered: '未注册项目',
+      custodyAttached: '托管中',
+      custodyLog: '最近托管动作',
+      custodyNoLog: '还没有动作。',
+      custodyAttachFailed: '托管失败：{message}',
+      custodyReleaseFailed: '解除失败：{message}',
+      custodyUpdateFailed: '更新授权失败：{message}',
+      custodyActionAnswered: '已回答',
+      custodyActionEscalated: '已升级',
+      custodyActionAllowed: '已批准一次',
+      custodyActionError: '错误',
+      custodyQuestion: '提问',
+      custodyApproval: '审批',
     }
 
     // DSH-native page styling: alias tokens, inherited font, shallow fills and
@@ -241,6 +293,19 @@ window.__ModuleLoader__.load({
       '.dsh-portfolio-attention-approval{color:var(--dsw-alias-state-warn-label);background:var(--dsw-alias-state-warn-tertiary)}',
       '.dsh-portfolio-attention-question{color:var(--dsw-alias-state-business-primary)}',
       '.dsh-portfolio-attention-open{flex:none;height:28px;padding:0 10px;font-size:12px}',
+      '.dsh-portfolio-custody{display:flex;flex-direction:column;gap:0}',
+      '.dsh-portfolio-custody-hint{margin:0 0 14px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}',
+      '.dsh-portfolio-custody-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 14px}',
+      '.dsh-portfolio-input{flex:1;min-width:180px;height:32px;padding:0 10px;border:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l3)}',
+      '.dsh-portfolio-input::placeholder{color:var(--dsw-alias-label-tertiary)}',
+      '.dsh-portfolio-select{height:28px;padding:0 8px;border:0;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l3)}',
+      '.dsh-portfolio-custody-row{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 0;border-top:.5px solid var(--dsw-alias-border-l1)}',
+      '.dsh-portfolio-custody-row:first-child{border-top:0}',
+      '.dsh-portfolio-custody-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+      '.dsh-portfolio-custody-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-size:13px;line-height:19px}',
+      '.dsh-portfolio-custody-meta{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px}',
+      '.dsh-portfolio-custody-log{margin-top:18px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l1)}',
+      '.dsh-portfolio-custody-log .dsh-portfolio-list{font-size:12px;line-height:18px}',
       '.dsh-portfolio-tabs{display:flex;align-items:center;gap:2px;min-width:0;flex-wrap:wrap;border-bottom:.5px solid var(--dsw-alias-border-l1);margin:0 0 14px}',
       '.dsh-portfolio-tab{position:relative;height:34px;padding:0 10px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}',
       '.dsh-portfolio-tab:hover{color:var(--dsw-alias-label-primary)}',
@@ -776,7 +841,11 @@ window.__ModuleLoader__.load({
           const [confirm, setConfirm] = React.useState(null)
           const [acting, setActing] = React.useState(null)
           const [actionError, setActionError] = React.useState(null)
+          const [custodyInput, setCustodyInput] = React.useState('')
+          const [custodyAutonomy, setCustodyAutonomy] = React.useState('L1')
+          const [custodyBusy, setCustodyBusy] = React.useState(null)
           const inFlight = React.useRef(false)
+          const reloadQueued = React.useRef(false)
           const mounted = React.useRef(true)
           // Slot props may hand us a fresh `t` on each render; keep the latest
           // one behind a ref so `load` and its polling effect stay stable.
@@ -788,7 +857,10 @@ window.__ModuleLoader__.load({
           }, [])
 
           const load = React.useCallback(async () => {
-            if (inFlight.current) return
+            if (inFlight.current) {
+              reloadQueued.current = true
+              return
+            }
             inFlight.current = true
             const currentTr = trRef.current
             try {
@@ -812,6 +884,10 @@ window.__ModuleLoader__.load({
               }))
             } finally {
               inFlight.current = false
+              if (mounted.current && reloadQueued.current) {
+                reloadQueued.current = false
+                void load()
+              }
             }
           }, [])
 
@@ -857,6 +933,17 @@ window.__ModuleLoader__.load({
           const projectKey = projectList
             .map(project => (isRecord(project) ? `${project.id ?? ''}\u0000${project.workspace ?? ''}\u0000${project.name ?? ''}` : ''))
             .join('\u0001')
+          const custody = isRecord(data) && isRecord(data.custody) ? data.custody : null
+          const custodyEntries = custody !== null && Array.isArray(custody.entries)
+            ? custody.entries.filter(isRecord)
+            : []
+          const custodyLog = custody !== null && Array.isArray(custody.log)
+            ? custody.log.filter(isRecord)
+            : []
+          const custodyById = new Map()
+          for (const entry of custodyEntries) {
+            if (typeof entry.session_id === 'string') custodyById.set(entry.session_id, entry)
+          }
           // Projects arrive with the Host snapshot; remap scan rows without
           // restarting the root scan.
           React.useEffect(() => {
@@ -1311,6 +1398,217 @@ window.__ModuleLoader__.load({
           }
 
           /**
+           * Resolve a readable title for one session: attention row first, then
+           * the live DSH session list, then the id itself.
+           * @param sessionId - Session identity.
+           * @returns the display title.
+           */
+          function sessionTitleOf(sessionId) {
+            const item = Array.isArray(attention.items)
+              ? attention.items.find(row => row.sessionId === sessionId)
+              : null
+            if (item !== undefined && item !== null && typeof item.title === 'string' && item.title !== '') return item.title
+            try {
+              const snapshot = ctx.sessions.list.getSnapshot()
+              const byId = isRecord(snapshot) && isRecord(snapshot.byId) ? snapshot.byId : {}
+              const row = byId[sessionId]
+              const title = isRecord(row) && typeof row.title === 'string' ? row.title.trim() : ''
+              if (title !== '') return title
+            } catch {
+              // Fall through to the id.
+            }
+            return sessionId
+          }
+
+          /**
+           * Attach one session. L1 is the default; the form can ask for L2.
+           * @param sessionId - Session identity.
+           * @param autonomy - L1 or L2.
+           * @param projectId - matched portfolio project, when known.
+           */
+          async function attachCustody(sessionId, autonomy, projectId) {
+            const id = typeof sessionId === 'string' ? sessionId.trim() : ''
+            if (id === '') return
+            setActionError(null)
+            setCustodyBusy(id)
+            try {
+              const answer = await callHost({
+                action: 'custody.attach',
+                session_id: id,
+                autonomy: autonomy === 'L2' ? 'L2' : 'L1',
+                project_id: typeof projectId === 'string' && projectId !== '' ? projectId : null,
+              })
+              if (answer !== null && typeof answer === 'object' && answer.ok === true) {
+                setCustodyInput('')
+                await load()
+              } else {
+                const message = isRecord(answer) && isRecord(answer.error)
+                  ? answer.error.message
+                  : tr('unknownError')
+                setActionError(tr('custodyAttachFailed', { message }))
+              }
+            } catch (error) {
+              setActionError(tr('custodyAttachFailed', { message: errorMessage(error) }))
+            } finally {
+              setCustodyBusy(null)
+            }
+          }
+
+          /**
+           * Update one custody policy.
+           * @param sessionId - Session identity.
+           * @param autonomy - L1 or L2.
+           */
+          async function updateCustody(sessionId, autonomy) {
+            setActionError(null)
+            setCustodyBusy(sessionId)
+            try {
+              const answer = await callHost({
+                action: 'custody.update',
+                session_id: sessionId,
+                autonomy: autonomy === 'L2' ? 'L2' : 'L1',
+              })
+              if (answer !== null && typeof answer === 'object' && answer.ok === true) {
+                await load()
+              } else {
+                const message = isRecord(answer) && isRecord(answer.error)
+                  ? answer.error.message
+                  : tr('unknownError')
+                setActionError(tr('custodyUpdateFailed', { message }))
+              }
+            } catch (error) {
+              setActionError(tr('custodyUpdateFailed', { message: errorMessage(error) }))
+            } finally {
+              setCustodyBusy(null)
+            }
+          }
+
+          /**
+           * Release one custody entry.
+           * @param sessionId - Session identity.
+           */
+          async function releaseCustody(sessionId) {
+            setActionError(null)
+            setCustodyBusy(sessionId)
+            try {
+              const answer = await callHost({ action: 'custody.release', session_id: sessionId })
+              if (answer !== null && typeof answer === 'object' && answer.ok === true) {
+                await load()
+              } else {
+                const message = isRecord(answer) && isRecord(answer.error)
+                  ? answer.error.message
+                  : tr('unknownError')
+                setActionError(tr('custodyReleaseFailed', { message }))
+              }
+            } catch (error) {
+              setActionError(tr('custodyReleaseFailed', { message: errorMessage(error) }))
+            } finally {
+              setCustodyBusy(null)
+            }
+          }
+
+          /**
+           * @param row - custody audit row.
+           * @returns one readable log line.
+           */
+          function custodyActionLabel(row) {
+            const action = row.action === 'answered'
+              ? tr('custodyActionAnswered')
+              : row.action === 'allowed'
+                ? tr('custodyActionAllowed')
+                : row.action === 'escalated'
+                  ? tr('custodyActionEscalated')
+                  : tr('custodyActionError')
+            const kind = row.kind === 'approval'
+              ? tr('custodyApproval')
+              : row.kind === 'question' ? tr('custodyQuestion') : ''
+            const time = formatTime(row.ts, locale)
+            const reason = typeof row.reason === 'string' && row.reason !== '' ? ` · ${row.reason}` : ''
+            return [time, kind, action].filter(part => part !== '').join(' · ') + reason
+          }
+
+          /**
+           * @param entry - custody entry.
+           * @returns one custody row.
+           */
+          function custodyRow(entry) {
+            const id = entry.session_id
+            const busy = custodyBusy === id
+            const autonomy = entry.autonomy === 'L2' ? 'L2' : 'L1'
+            const project = typeof entry.project_id === 'string' && entry.project_id !== ''
+              ? entry.project_id
+              : tr('custodyUnregistered')
+            return h('div', { key: id, className: 'dsh-portfolio-custody-row' },
+              h('div', { className: 'dsh-portfolio-custody-main' },
+                h('div', {
+                  className: 'dsh-portfolio-custody-name',
+                  title: sessionTitleOf(id),
+                }, sessionTitleOf(id)),
+                h('div', { className: 'dsh-portfolio-custody-meta' },
+                  `${tr('custodyProject')}: ${project} · ${tr('updatedAt', { time: formatTime(entry.updated_at, locale) })}`)),
+              h('select', {
+                className: 'dsh-portfolio-select',
+                value: autonomy,
+                disabled: busy,
+                'aria-label': tr('custodyAutonomy'),
+                onChange: event => void updateCustody(id, event.target.value),
+              },
+              h('option', { value: 'L1' }, tr('custodyL1')),
+              h('option', { value: 'L2' }, tr('custodyL2'))),
+              h('button', {
+                type: 'button',
+                className: 'dsh-portfolio-btn dsh-portfolio-btn-outline',
+                disabled: busy,
+                onClick: () => void releaseCustody(id),
+              }, busy ? tr('custodyReleasing') : tr('custodyRelease')))
+          }
+
+          /** @returns the custody tab content. */
+          function custodyView() {
+            const canAttach = custodyInput.trim() !== '' && custodyBusy === null
+            return h('div', { className: 'dsh-portfolio-custody' },
+              h('p', { className: 'dsh-portfolio-custody-hint' }, tr('custodyHint')),
+              h('form', {
+                className: 'dsh-portfolio-custody-form',
+                onSubmit: event => {
+                  event.preventDefault()
+                  if (canAttach) void attachCustody(custodyInput, custodyAutonomy)
+                },
+              },
+              h('input', {
+                className: 'dsh-portfolio-input',
+                value: custodyInput,
+                placeholder: tr('custodySession'),
+                'aria-label': tr('custodySession'),
+                onChange: event => setCustodyInput(event.target.value),
+              }),
+              h('select', {
+                className: 'dsh-portfolio-select',
+                value: custodyAutonomy,
+                'aria-label': tr('custodyAutonomy'),
+                onChange: event => setCustodyAutonomy(event.target.value),
+              },
+              h('option', { value: 'L1' }, tr('custodyL1')),
+              h('option', { value: 'L2' }, tr('custodyL2'))),
+              h('button', {
+                type: 'submit',
+                className: 'dsh-portfolio-btn dsh-portfolio-btn-outline',
+                disabled: !canAttach,
+              }, custodyBusy === custodyInput.trim() ? tr('custodyAttaching') : tr('custodyAttach'))),
+              custodyEntries.length === 0
+                ? h('div', { className: 'dsh-portfolio-empty' }, tr('custodyEmpty'))
+                : h('div', { className: 'dsh-portfolio-rows' }, ...custodyEntries.map(custodyRow)),
+              h('div', { className: 'dsh-portfolio-custody-log' },
+                h('div', { className: 'dsh-portfolio-section-title' }, tr('custodyLog')),
+                custodyLog.length === 0
+                  ? h('div', { className: 'dsh-portfolio-section' }, tr('custodyNoLog'))
+                  : h('ul', { className: 'dsh-portfolio-list' },
+                    ...custodyLog.slice(0, 10).map((row, index) => h('li', {
+                      key: `${String(row.ts ?? '')}-${String(index)}`,
+                    }, custodyActionLabel(row))))))
+          }
+
+          /**
            * @param item - attention row.
            * @returns the row with kind chip, project/workspace, time and action.
            */
@@ -1323,10 +1621,16 @@ window.__ModuleLoader__.load({
             const timeText = Number.isFinite(item.updatedAt) && item.updatedAt > 0
               ? ` · ${tr('updatedAt', { time: formatTime(new Date(item.updatedAt).toISOString(), locale) })}`
               : ''
+            const custodyEntry = custodyById.get(item.sessionId)
+            const busy = custodyBusy === item.sessionId
             return h('li', { key: item.sessionId, className: 'dsh-portfolio-attention-row' },
               h('span', {
                 className: `dsh-portfolio-badge dsh-portfolio-attention-kind dsh-portfolio-attention-${item.kind}`,
               }, attentionKindLabel(item.kind)),
+              custodyEntry !== undefined
+                ? h('span', { className: 'dsh-portfolio-badge' },
+                  `${tr('custodyAttached')} · ${custodyEntry.autonomy}`)
+                : null,
               h('span', { className: 'dsh-portfolio-attention-main' },
                 h('span', {
                   className: 'dsh-portfolio-attention-name',
@@ -1334,6 +1638,14 @@ window.__ModuleLoader__.load({
                 }, typeof item.title === 'string' && item.title !== '' ? item.title : tr('attentionUntitled')),
                 h('span', { className: 'dsh-portfolio-attention-meta' },
                   `${projectText}${workspaceText}${timeText}`)),
+              custodyEntry === undefined
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-portfolio-btn dsh-portfolio-btn-outline dsh-portfolio-attention-open',
+                  disabled: busy,
+                  onClick: () => void attachCustody(item.sessionId, 'L1', item.projectId),
+                }, busy ? tr('custodyAttaching') : tr('custodyAttach'))
+                : null,
               h('button', {
                 type: 'button',
                 className: 'dsh-portfolio-btn dsh-portfolio-btn-outline dsh-portfolio-attention-open',
@@ -1380,6 +1692,7 @@ window.__ModuleLoader__.load({
           function tabLabel(key) {
             if (key === 'batch') return tr('tabBatch', { count: batchCards.length })
             if (key === 'open') return tr('tabOpen', { count: pendingCount })
+            if (key === 'custody') return tr('tabCustody', { count: custodyEntries.length })
             return tr('tabHistory')
           }
 
@@ -1390,7 +1703,7 @@ window.__ModuleLoader__.load({
           function onTabKeyDown(event) {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
             event.preventDefault()
-            const order = ['batch', 'open', 'history']
+            const order = ['batch', 'open', 'history', 'custody']
             const index = order.indexOf(tab)
             const next = order[(index + (event.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length]
             setTab(next)
@@ -1409,7 +1722,11 @@ window.__ModuleLoader__.load({
             { key: 'due', label: tr('statDue'), value: dueCount === null ? '—' : dueCount },
             { key: 'batch', label: tr('statBatch'), value: today === null ? '—' : batchCards.length },
           ]
-          const body = tab === 'batch' ? batchView() : tab === 'open' ? openView() : historyView()
+          const body = tab === 'batch'
+            ? batchView()
+            : tab === 'open'
+              ? openView()
+              : tab === 'history' ? historyView() : custodyView()
 
           return h('div', { className: 'dsh-portfolio-page' },
             h('style', null, STYLES),
@@ -1450,7 +1767,7 @@ window.__ModuleLoader__.load({
                 'aria-label': tr('tabsLabel'),
                 onKeyDown: onTabKeyDown,
               },
-              ...['batch', 'open', 'history'].map(key => h('button', {
+              ...['batch', 'open', 'history', 'custody'].map(key => h('button', {
                 key,
                 type: 'button',
                 role: 'tab',

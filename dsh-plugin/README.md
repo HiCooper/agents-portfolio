@@ -29,6 +29,10 @@ There is no bottom bar and no overlay.
   explicit; an unavailable scan never blocks the tabs or decisions.
 - The sidebar **Captain** glyph carries a small red dot while at least one Session is
   waiting. It never opens the page, shows a toast, or answers anything.
+- A **Custody** tab attaches a DSH Session id, lists attached Sessions, switches
+  L1/L2, releases a Session, and shows the newest Captain audit rows. Each waiting
+  attention row also offers **Attach** (L1) and shows a `Custodied · L1/L2` badge
+  once attached.
 - Snapshot refresh runs every 30 s only while the panel is selected and the page is
   visible; it also refreshes immediately after an action.
 - Explicit loading / empty / error states; a failed backlog or due read does not take
@@ -44,6 +48,25 @@ font, uses `--dsw-radius-*` and flat `--dsw-alias-*` fills, and has no independe
 system, heavy borders, or shadows. At 390 px the column uses a 16 px inset and does not
 scroll horizontally.
 
+## Session custody
+
+Attaching a Session makes the Captain a bounded proxy for that Session. The
+registry lives in `~/.dsh/portfolio/custody.json`; `PORTFOLIO_CUSTODY_FILE`
+overrides the path. The store and audit log are owner-only (0600).
+
+- **L1 (default)** — observe only. Every approval/question is delegated to the normal
+  DSH interaction UI; the Captain only records an audit row.
+- **L2** — answers *low-risk* `user-questions/request` batches with the Session's own
+  model route, after a deterministic safety gate. Production, deploy, migration,
+  deletion, external send, credentials, permissions, spending, product tradeoffs,
+  plan review, approval intent, and multi-select batches are always delegated.
+- **Approvals** are delegated by default. A Session can opt into an exact tool
+  allowlist through `auto_approve_tools` in the custody store; only then is the model
+  asked, and only a low-risk allow returns `allowed-once`.
+- Every answer/escalation is appended to `~/.dsh/portfolio/custody-log.jsonl`.
+- The Captain never executes project actions, writes project files, or answers a
+  free-form `other` pending input. Claude Code sessions are not attachable yet.
+
 ## Data path
 
 The page never talks to the portfolio HTTP server. It calls the bundle's Host route
@@ -52,9 +75,10 @@ through `ctx.connection.rpc.call('/api', 'portfolio', …)`, and the Host runs t
 
 | action | CLI |
 | --- | --- |
-| `snapshot` | `cs today --peek --json`, `cs backlog --json`, `cs due --json` in parallel |
+| `snapshot` | `cs today --peek --json`, `cs backlog --json`, `cs due --json` in parallel, plus the custody registry and newest audit rows |
 | `decide` | re-reads `cs backlog --json`, checks R3, then `cs decide <id> <option> [--note] --json` |
 | `defer` | `cs defer <id> --until <iso> --reason <text> --json` |
+| `custody.*` | reads/writes the custody store and audit log; never calls `cs` |
 
 Binary resolution order: `CS_BIN`, then `cs` on `PATH`, then
 `~/Projects/portfolio/target/release/cs`. The Host inherits `PORTFOLIO_DB` from the DSH
@@ -86,6 +110,22 @@ For the daily profile, run the same command with `--profile web`; an already run
 The sidebar entry uses `sidebar.panellist`; the page registers the keyed `main` slot with
 `key: 'portfolio'`. DSH handles the row button, selected state, and panel navigation.
 
+## Test
+
+```bash
+cd dsh-plugin
+node --test test/*.test.mjs
+
+# UI smoke against a portfolio-test profile on :8799
+DSH_TOKEN=<profile token> NODE_PATH=$(npm root -g) node test/ui-smoke.cjs
+DSH_TOKEN=<profile token> NODE_PATH=$(npm root -g) node test/custody-smoke.cjs
+```
+
+`custody-smoke.cjs` attaches `smoke-session-1` as L2 through the Custody tab,
+checks the row/policy, then releases it. It needs
+`PORTFOLIO_CUSTODY_FILE=/tmp/...` on the test profile so it never touches the
+daily custody registry.
+
 ## Safety
 
 - The Host route is the shared authenticated `/api` Connection route; the CLI is invoked
@@ -93,6 +133,8 @@ The sidebar entry uses `sidebar.panellist`; the page registers the keyed `main` 
 - Card text is rendered as text only, never interpreted.
 - R3 is enforced twice: the page asks for confirmation and the Host refuses an R3
   `decide` without `confirm_r3: true`.
-- Attention discovery is passive: it shows only title/Workspace/kind/time, never message
-  content, never answers or approves, and never writes a `cs` decision.
+- Attention discovery is passive: it shows only title/Workspace/kind/time and never
+  writes a `cs` decision. Custody L2 may answer a low-risk question after the
+  deterministic gate and model review; approvals remain delegated unless the exact
+  tool is in `auto_approve_tools`.
 - Nothing auto-opens DSH, auto-executes a decision, writes project files, or commits.

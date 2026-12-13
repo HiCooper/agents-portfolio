@@ -17,8 +17,18 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
+import {
+  CUSTODY_LOG_LIMIT,
+  createCustodyController,
+  createCustodyStore,
+  custodyFilePath,
+  custodyLogPath,
+  readCustodyLog,
+  requireSessionId,
+} from './custody.js'
+
 export const name = 'portfolio'
-export const inject = ['connection']
+export const inject = ['connection', 'sessions', 'llm']
 
 const execFileAsync = promisify(execFile)
 
@@ -56,11 +66,16 @@ class CsError extends Error {
  * @param ctx - plugin context carrying the Connection service.
  */
 export function apply(ctx) {
+  const custody = createCustodyController(ctx, {
+    store: createCustodyStore({ file: custodyFilePath() }),
+    logFile: custodyLogPath(),
+  })
+  ctx.effect(() => custody.install(), 'portfolio: custody interceptors')
   ctx.connection.fetch.register({
     path: ROUTE_PATH,
     methods: ROUTE_METHODS,
     requestBody: 'buffered',
-    fetch: request => handleRequest(request),
+    fetch: request => handleRequest(request, custody),
   })
 }
 
@@ -69,7 +84,7 @@ export function apply(ctx) {
  * @param request - the exact route's Fetch request.
  * @returns the framed response.
  */
-async function handleRequest(request) {
+async function handleRequest(request, custody) {
   if (request.method !== 'POST') return plain(405, 'method not allowed')
   const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
   if (mediaType !== 'application/json') return plain(415, 'content type must be application/json')
@@ -90,11 +105,11 @@ async function handleRequest(request) {
   const payload = isRecord(envelope.payload) ? envelope.payload : {}
   let outcome
   try {
-    outcome = await dispatch(payload)
+    outcome = await dispatch(payload, custody)
   } catch (error) {
     outcome = {
       error: {
-        code: isPortfolioCode(error?.code) ? error.code : 'portfolio/cs-failed',
+        code: isStableCode(error?.code) ? error.code : 'portfolio/cs-failed',
         message: errorText(error),
       },
     }
@@ -107,11 +122,86 @@ async function handleRequest(request) {
  * @param payload - the Client's action payload.
  * @returns a success or failure connection result.
  */
-async function dispatch(payload) {
-  if (payload.action === 'snapshot') return snapshot()
+async function dispatch(payload, custody) {
+  if (payload.action === 'snapshot') return snapshot(custody)
   if (payload.action === 'decide') return decide(payload)
   if (payload.action === 'defer') return defer(payload)
-  return failure('portfolio/bad-request', 'unknown action; expected snapshot, decide or defer')
+  if (payload.action === 'custody.list') return custodyList(custody)
+  if (payload.action === 'custody.attach') return custodyAttach(payload, custody)
+  if (payload.action === 'custody.update') return custodyUpdate(payload, custody)
+  if (payload.action === 'custody.release') return custodyRelease(payload, custody)
+  if (payload.action === 'custody.log') return custodyLog(payload, custody)
+  return failure('portfolio/bad-request', 'unknown action; expected snapshot, decide, defer or custody.*')
+}
+
+/**
+ * List custodied sessions plus the newest audit rows.
+ * @param custody - custody controller.
+ * @returns the custody snapshot.
+ */
+async function custodyList(custody) {
+  const [entries, log] = await Promise.all([
+    custody.store.list(),
+    readCustodyLog(custodyLogPath(), CUSTODY_LOG_LIMIT),
+  ])
+  return { ok: true, value: { entries, log } }
+}
+
+/**
+ * Attach one session to the Captain.
+ * @param payload - `{session_id, project_id, autonomy, auto_approve_tools}`.
+ * @param custody - custody controller.
+ * @returns the stored entry.
+ */
+async function custodyAttach(payload, custody) {
+  const sessionId = requireSessionId(payload.session_id)
+  const entry = await custody.store.attach({
+    session_id: sessionId,
+    project_id: payload.project_id,
+    autonomy: payload.autonomy,
+    auto_approve_tools: payload.auto_approve_tools,
+  })
+  return { ok: true, value: entry }
+}
+
+/**
+ * Update one custody policy.
+ * @param payload - `{session_id, autonomy, auto_approve_tools, project_id}`.
+ * @param custody - custody controller.
+ * @returns the stored entry.
+ */
+async function custodyUpdate(payload, custody) {
+  const sessionId = requireSessionId(payload.session_id)
+  const entry = await custody.store.update(sessionId, {
+    autonomy: payload.autonomy,
+    auto_approve_tools: payload.auto_approve_tools,
+    project_id: payload.project_id,
+  })
+  return { ok: true, value: entry }
+}
+
+/**
+ * Release one custody entry.
+ * @param payload - `{session_id}`.
+ * @param custody - custody controller.
+ * @returns whether an entry was removed.
+ */
+async function custodyRelease(payload, custody) {
+  const sessionId = requireSessionId(payload.session_id)
+  const released = await custody.store.release(sessionId)
+  return { ok: true, value: { released } }
+}
+
+/**
+ * Read the newest audit rows.
+ * @param payload - optional `{limit}`.
+ * @param custody - custody controller.
+ * @returns the bounded rows, newest first.
+ */
+async function custodyLog(payload, custody) {
+  const limit = Number.isInteger(payload.limit) ? Math.min(Math.max(payload.limit, 1), CUSTODY_LOG_LIMIT) : 20
+  const entries = await readCustodyLog(custodyLogPath(), limit)
+  return { ok: true, value: { entries } }
 }
 
 /**
@@ -120,16 +210,23 @@ async function dispatch(payload) {
  * has no source.
  * @returns the snapshot result.
  */
-async function snapshot() {
-  const [today, backlog, due] = await Promise.allSettled([
+async function snapshot(custody) {
+  const [today, backlog, due, custodyEntries, custodyLog] = await Promise.allSettled([
     execCsJson(['today', '--peek', '--json']),
     execCsJson(['backlog', '--json']),
     execCsJson(['due', '--json']),
+    custody.store.list(),
+    readCustodyLog(custodyLogPath(), 20),
   ])
   const errors = {}
+  const custodyValue = {
+    entries: custodyEntries.status === 'fulfilled' ? custodyEntries.value : [],
+    log: custodyLog.status === 'fulfilled' ? custodyLog.value : [],
+    error: custodyEntries.status === 'rejected' ? errorText(custodyEntries.reason) : null,
+  }
   if (today.status === 'rejected') {
     errors.today = csMessage(today.reason)
-    return failure('portfolio/snapshot-failed', errors.today, { errors })
+    return failure('portfolio/snapshot-failed', errors.today, { errors, custody: custodyValue })
   }
   if (backlog.status === 'rejected') errors.backlog = csMessage(backlog.reason)
   if (due.status === 'rejected') errors.due = csMessage(due.reason)
@@ -140,6 +237,7 @@ async function snapshot() {
       backlog: backlog.status === 'fulfilled' ? backlog.value : null,
       due: due.status === 'fulfilled' ? due.value : null,
       errors,
+      custody: custodyValue,
     },
   }
 }
@@ -336,8 +434,8 @@ function csMessage(error) {
 }
 
 /** @param code - unknown code. @returns whether it is one of ours. */
-function isPortfolioCode(code) {
-  return typeof code === 'string' && code.startsWith('portfolio/')
+function isStableCode(code) {
+  return typeof code === 'string' && (code.startsWith('portfolio/') || code.startsWith('custody/'))
 }
 
 /** @param text - arbitrary text. @param max - maximum length. @returns clipped text. */

@@ -218,6 +218,11 @@ cargo build --release
 - 不做多用户、登录、HTTPS、云同步；`cs serve` 仅本机 `127.0.0.1` 单用户。
 - 不接真实项目，先用 demo 数据验证 5 批次模型。
 
-## 下一步
+## 相关
 
-`/portfolio` Claude Code skill：以幕僚长身份调用 `cs today/next/decide/audit`，把 4 个决策窗 + 1 个审计窗串成每日节奏。
+- `/portfolio` Claude Code skill 已包含在 [agents-guild](https://github.com/HiCooper/agents-guild) 的 `skills/portfolio/`
+- 本地 cockpit：`cs serve`
+
+## License
+
+MIT. See [LICENSE](LICENSE).

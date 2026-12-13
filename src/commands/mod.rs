@@ -1,0 +1,142 @@
+pub mod audit;
+pub mod decide;
+pub mod decisions;
+pub mod defer;
+pub mod demo;
+pub mod doctor;
+pub mod export;
+pub mod focus;
+pub mod init;
+pub mod next;
+pub mod project;
+pub mod report;
+pub mod serve;
+pub mod today;
+
+use anyhow::Result;
+use serde_json::Value;
+
+use crate::cli::{Cli, Command, DemoCommand, ProjectCommand};
+use crate::db;
+
+pub fn run(cli: &Cli) -> Result<i32> {
+    let path = db::resolve_db_path(cli.db.as_deref());
+    match &cli.command {
+        Command::Init { demo } => init::run(cli, &path, *demo),
+        Command::Project { command } => {
+            let conn = db::open(&path)?;
+            match command {
+                ProjectCommand::Add {
+                    id,
+                    name,
+                    goal,
+                    phase,
+                    autonomy,
+                    file,
+                } => project::add(
+                    cli,
+                    &conn,
+                    id,
+                    name,
+                    goal,
+                    phase.as_deref(),
+                    autonomy.as_deref(),
+                    file.as_deref(),
+                ),
+                ProjectCommand::Update {
+                    id,
+                    name,
+                    goal,
+                    phase,
+                    autonomy,
+                    status,
+                    file,
+                } => project::update(
+                    cli,
+                    &conn,
+                    id,
+                    name.as_deref(),
+                    goal.as_deref(),
+                    phase.as_deref(),
+                    autonomy.as_deref(),
+                    status.as_deref(),
+                    file.as_deref(),
+                ),
+                ProjectCommand::Pause { id } => project::pause(cli, &conn, id),
+                ProjectCommand::Resume { id } => project::resume(cli, &conn, id),
+                ProjectCommand::List => project::list(cli, &conn),
+                ProjectCommand::Show { id } => project::show(cli, &conn, id),
+            }
+        }
+        Command::Report {
+            project,
+            file,
+            dry_run,
+        } => {
+            let mut conn = db::open(&path)?;
+            report::run(cli, &mut conn, project, file, *dry_run)
+        }
+        Command::Decisions {
+            project,
+            status,
+            since,
+        } => {
+            let conn = db::open(&path)?;
+            decisions::run(cli, &conn, project, status, since.as_deref())
+        }
+        Command::Today { peek } => {
+            let mut conn = db::open(&path)?;
+            today::run(cli, &mut conn, *peek)
+        }
+        Command::Next { peek } => {
+            let mut conn = db::open(&path)?;
+            next::run(cli, &mut conn, *peek)
+        }
+        Command::Decide {
+            decision_id,
+            option_id,
+            note,
+        } => {
+            let mut conn = db::open(&path)?;
+            decide::run(cli, &mut conn, decision_id, option_id, note.as_deref())
+        }
+        Command::Defer {
+            decision_id,
+            until,
+            reason,
+        } => {
+            let mut conn = db::open(&path)?;
+            defer::run(cli, &mut conn, decision_id, until, reason.as_deref())
+        }
+        Command::Focus { duration } => {
+            let conn = db::open(&path)?;
+            focus::run(cli, &conn, duration)
+        }
+        Command::Audit { close, note } => {
+            let mut conn = db::open(&path)?;
+            audit::run(cli, &mut conn, *close, note.as_deref())
+        }
+        Command::Doctor => {
+            let conn = db::open(&path)?;
+            doctor::run(cli, &conn)
+        }
+        Command::Export { out, compact } => {
+            let conn = db::open(&path)?;
+            export::run(cli, &conn, out.as_deref(), *compact)
+        }
+        Command::Demo { command } => {
+            let mut conn = db::open(&path)?;
+            match command {
+                DemoCommand::Reset => demo::reset(cli, &mut conn),
+            }
+        }
+        Command::Serve { port, open } => serve::run(&path, *port, *open),
+    }
+}
+
+pub fn emit_json(value: &Value) {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_string())
+    );
+}

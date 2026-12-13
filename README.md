@@ -1,0 +1,223 @@
+# portfolio — `cs` CLI (v0)
+
+确定性的「组合状态 + 决策管理 + 审计」命令行工具。Rust + SQLite，单 binary `cs`，不调用 LLM，不做自动执行。
+
+## 架构
+
+```
+项目会话 (team-mode)  --cs report-->  [cs CLI]  --SQLite-->  [cs today/next --json]  -->  Warp / DSH
+                                         ^
+                          幕僚长 LLM (/portfolio)  --cs decide / cs defer / cs audit--
+```
+
+- `cs` 负责状态、校验、批次规划、渲染和审计，是唯一事实源。
+- 项目会话在检查点 `cs report` 上报状态与 0–3 张决策卡，用 `cs decisions` 取人类结果。
+- `cs` 不持有 LLM 状态，不自动执行默认动作；R3 永远需要人工。
+
+## 安装
+
+要求：Rust 1.99.1（aarch64-apple-darwin），Apple clang。
+
+```bash
+cd ~/Projects/portfolio
+cargo build --release
+mkdir -p ~/.local/bin
+ln -sf "$PWD/target/release/cs" ~/.local/bin/cs
+cs --help
+```
+
+`rusqlite` 使用 `bundled` SQLite，不依赖系统库。运行时不联网。
+
+## 快速开始（demo）
+
+```bash
+cs init --demo
+cs project list
+cs today
+cs next --json
+cs report --project demo-c --file snapshots/report-example.json --dry-run
+cs decide D-DEMO-003 backoff --note "先上指数退避"
+cs defer D-DEMO-001 --until 2026-12-13T10:00:00+08:00 --reason "等压测复测"
+cs focus 2h
+cs audit --close --note "demo 走查"
+cs doctor
+cs export --out snapshots/demo.json
+cs demo reset
+```
+
+## 本地 cockpit（`cs serve`）
+
+```bash
+cs serve            # http://127.0.0.1:8765/
+cs serve --port 9000
+cs serve --open     # macOS：启动后打开默认浏览器
+```
+
+- 只绑定 `127.0.0.1`，前台运行，Ctrl-C 退出。没有登录、多用户、远程访问、HTTPS 或 CORS。
+- 单页 `assets/index.html`：高密度组合驾驶舱（左列 360px 项目列表 + 详情，右侧当前批决策队列，底部审计条），内联 CSS/JS，无 CDN、无外部字体、无构建步骤；跟随系统浅色/深色，移动端单列、详情在选中行下展开。
+- 页面读取 `cs today --peek`（只读，不创建 planned batch / attention / events）、`cs audit`、`cs doctor`。30 秒自动刷新，页面不可见时暂停；刷新只用 peek，不自动拍板、不自动执行默认动作。
+- 项目行显示目标/当前工作/运行智能体/待决策/最高风险/上报时间；详情补 goal、current_work、agents（role/status/task）、risks、open_decisions、next_human_action、reported_at。
+- 键盘：`j`/`k` 切换项目，`1`–`3` 选中项目，`n`/`p` 聚焦决策卡（不拍板），`r` 刷新，`?` 快捷键帮助，`Esc` 分层关闭；输入框聚焦时单字母快捷键失效。
+- 页面上可批准/拒绝（选择选项）、延期决策，日终关闭审计；写操作复用与 CLI 相同的 `cs decide` / `cs defer` / `cs audit --close` 语义。
+- 安全边界：启动时生成随机 CSRF token 并注入 `<meta name="csrf-token">`；所有 POST 必须带 `X-CSRF-Token`，否则 403。`Host` 只接受 `127.0.0.1:<port>` / `localhost:<port>`，否则 403。请求体上限 64 KiB，`Cache-Control: no-store`。
+- R3：页面点击需二次确认，POST 必须带 `{"confirm_r3":true}`，否则 400；默认动作永远不会自动执行。
+- 全局 `--db` 透传给所有子命令；cockpit 与 CLI 使用同一个数据库。`PORTFOLIO_DB` 同样有效。
+- 状态：无项目时提示 `/portfolio new` 或 `cs project add`；无当前批显示「当前没有需要你处理的事」；doctor 报错时顶部红色 banner 并禁用拍板与关闭审计；接口失败保留上次数据并标记可能过期；审计已关闭显示 audit id 且不可重复关闭。
+- 数据来源：项目会话需要用 `cs report` 上报状态和决策卡，页面才有内容。
+
+> `report-example.json` 使用固定日期；真正写入时请把 `deadline` / `execute_at` 改成未来时间。demo 走查建议加 `--dry-run`，只校验、不覆盖 demo 数据。
+
+数据库默认在 `~/Projects/portfolio/data/portfolio.db`。覆盖顺序：`--db <path>` > `PORTFOLIO_DB` > 默认路径。
+
+## 命令
+
+| 命令 | 说明 |
+|---|---|
+| `cs init [--demo]` | 建库并执行 migration；`--demo` 种子 3 个 demo 项目（A L3 / B L2 / C L1） |
+| `cs project add --id --name --goal [--phase] [--autonomy] [--file]` | 新增项目；`--file` 可补 `phase`/`autonomy`（也接受 `autonomy_level` 别名）以及 `non_goals/risk_caps/envelope/state/...`；status=active 时检查 WIP/L1 上限 |
+| `cs project update <id> [--name] [--goal] [--phase] [--autonomy] [--status] [--file]` | 修改项目；id 不可改；`--file` 可合并 `name/goal/phase/autonomy/status/non_goals/risk_caps/envelope/attention/state/metrics/memory`，flag 覆盖 file；无变更报错；写 `project.update` event |
+| `cs project pause <id>` / `cs project resume <id>` | 暂停 / 恢复为 active；幂等；resume 检查 3 个 active real 与 L1 上限 |
+| `cs project list` / `cs project show <id>` | 项目列表 / 详情 |
+| `cs report --project <id> --file <path\|-> [--dry-run]` | 上报项目状态 + 可选 `agents` + 0–3 张决策卡（0 张即状态-only），全量校验、单事务 |
+| `cs decisions --project <id> [--status open\|decided\|deferred\|all] [--since <iso>]` | 项目会话查询决策结果 |
+| `cs today [--peek]` | 组合视图 + 今日 attention + 下一批；每个项目含 `goal/current_work/agents/agents_running/reported_at`；`--peek` 只读，不写 batches/attention/events |
+| `cs next [--peek]` | 规划/复用下一批决策卡（1–3 张、只装一个项目）；`--peek` 只读规划 |
+| `cs serve [--port 8765] [--open]` | 在 `127.0.0.1` 启动本地 cockpit（见上） |
+| `cs decide <decision-id> <option-id> [--note]` | 记录人工决策 |
+| `cs defer <decision-id> --until <iso> [--reason]` | 延期，到期后重新进入候选 |
+| `cs focus <90m\|2h\|off>` | focus 窗口内只规划 P0 |
+| `cs audit [--close] [--note]` | 日终审计；`--close` 落库，重复 close 报错 |
+| `cs doctor` | 校验不变量；有错误退出码 2 |
+| `cs export [--out <path>] [--compact]` | 导出 JSON 快照到文件或 stdout |
+| `cs demo reset` | 删除所有 `is_demo=1` 行；events 保留 |
+
+全局参数 `--db <path>` 和 `--json` 可放在子命令前后。所有失败输出 `error: ...` 到 stderr；`--json` 时输出 `{"ok":false,"error":"..."}`。退出码：`0` 成功、`1` 用户/校验错误、`2` doctor 发现错误。
+
+## 项目生命周期与 WIP
+
+- `status` 取值 `active` / `paused` / `queued` / `archived`；只有 `active` 项目参与 WIP 计数和批次规划。
+- WIP 只统计 `is_demo=0 AND status='active'` 的项目；L1 上限只统计 `is_demo=0 AND status='active' AND autonomy_level='L1'`。demo 项目不占名额，也不阻塞真实项目。
+- 把项目变成 active（`add`、`update --status active`、`resume`）时检查上限并拒绝第 4 个 active real / 第 2 个 active real L1；`paused`/`queued` 不占 active 名额。
+- `pause` / `resume` 幂等；`resume` 在已达上限时拒绝，需先 pause/archive 一个 active 项目。
+- paused/queued/archived 项目的 open decisions 保留在库中，但不进入 `today`/`next`；`resume` 后重新成为候选。
+- `doctor` 按 active-only 统计上限；inactive 项目仍有 open decisions 时给 warning，不阻断。
+
+## `cs report` 示例
+
+```json
+{
+  "project_id": "demo-c",
+  "status": "running",
+  "summary": "迁移脚本已就绪；等待批准",
+  "current_work": "订单表迁移",
+  "next_human_action": "批准迁移窗口",
+  "agents": [
+    {"role": "backend", "status": "running", "task": "订单表迁移"},
+    {"role": "architect", "status": "idle", "task": null}
+  ],
+  "risks": [
+    {"id": "R-1", "description": "回滚未演练", "severity": "high", "mitigation": "补回滚演练"}
+  ],
+  "decisions": [
+    {
+      "id": "D-DEMO-002",
+      "title": "批准订单表迁移",
+      "question": "是否在周六凌晨执行订单表迁移？",
+      "type": "approve",
+      "priority": "P1",
+      "impact": "high",
+      "reversibility": "costly",
+      "risk_class": "R3",
+      "cost_of_delay": "high",
+      "delay_impact": "功能上线整体延后一周",
+      "deadline": "2026-12-12T17:00:00+08:00",
+      "requested_by": "backend",
+      "recommendation": {
+        "option_id": "approve",
+        "rationale": "dry-run 通过；回滚已演练",
+        "confidence": 80
+      },
+      "options": [
+        {"id": "approve", "label": "批准", "description": "周六 02:00 执行", "tradeoffs": "需要值班 30 分钟"},
+        {"id": "postpone", "label": "延期", "description": "下周六执行", "tradeoffs": "上线晚一周"},
+        {"id": "reject", "label": "拒绝", "description": "重新设计", "tradeoffs": "返工 3 天"}
+      ],
+      "evidence": [
+        {"type": "command", "ref": "make migrate-dry-run", "summary": "dry-run 0 errors", "verified": true},
+        {"type": "test", "ref": "tests/migration/test_orders.py", "summary": "3 个集成测试通过", "verified": true}
+      ],
+      "default_action": {
+        "option_id": "approve",
+        "execute_at": "2026-12-12T17:00:00+08:00",
+        "conditions": "未收到反对且迁移窗口不变",
+        "requires_human": true
+      },
+      "links": [],
+      "display": {"time_to_decide_minutes": 4, "context": "周六 02:00 执行；dry-run 通过。"}
+    }
+  ]
+}
+```
+
+校验要点：一次 0–3 张（0 张只更新项目状态）；`summary` 非空；ID 形如 `D-...` 且全局唯一（open 可更新，decided/deferred 不可覆盖）；options ≥ 2 且 id 唯一；recommendation/default 必须指向合法 option；`recommendation.rationale` 非空、`confidence` 为 0–100；`default_action.execute_at` 非空且为合法 ISO 8601；evidence 非空且每项含 `type/ref/summary/verified`；P0/P1 必须有 deadline；R3 的 `default_action.requires_human` 必须为 `true`。`agents` 可选，最多 20 条；每条 `role` 非空、`status` ∈ `running|idle|blocked`、`task` 可选。所有写入在一个事务内，任一卡失败整次不落库；`--dry-run` 只校验不写。
+
+响应：
+
+```json
+{"ok": true, "accepted": ["D-DEMO-002"], "updated": [], "warnings": []}
+```
+
+`--dry-run` 返回 `{"ok":true,"would_accept":[...],"warnings":[...]}`。
+
+### 项目详情字段（`cs today --json`）
+
+`today` / `today --peek` / `/api/today` 的每个 project 除原有字段外还包含：
+
+| 字段 | 来源 | 缺失时 |
+|---|---|---|
+| `goal` | `projects.goal` | —（项目必有） |
+| `current_work` | `state_json.current_work` | `null` |
+| `agents` | `state_json.agents` | `[]` |
+| `agents_running` | `agents` 中 `status=running` 的数量 | `0` |
+| `reported_at` | `state_json.reported_at`（最近一次 `cs report`） | `null` |
+
+`agents` 的更新语义：上报 JSON 里**有该字段**就整体替换（`[]` 表示清空）；**缺省**则保留上一次的值。任务完成 checkpoint 应主动发 `"agents": []`，避免残留“运行中”。这些数据全部来自 `cs report`，没有 schema 变更，也不自动探测进程。
+
+## 批次规划
+
+候选：所属项目 `status='active'` 的 `open` 决策 + 已到期的 `deferred` 决策。排序：priority（P0 最高）→ deadline 最早（无 deadline 靠后）→ cost_of_delay（high 优先）→ created_at 最早。
+
+取排第一的项目，再取该项目的卡片，最多 `max_cards_per_window`（3）张；一批只装一个项目。`focus_until > now` 时只考虑 P0。没有候选返回 `{"ok":true,"quiet":true,"message":"No decisions; protect the time."}`。有候选时按 `date + 下一个窗口` upsert 一条 `planned` 批次，同窗口的 planned 批次会复用。
+
+批次连续性：`today` / `next` 先恢复进行中的批次，返回它的剩余 `open`/`deferred` 卡和真实 batch id；只有没有进行中批次时才规划新批。选择规则确定：`active` 优先于 `planned`；同状态下按 `date`、`window`、`id` 降序取最新。一张卡只归属于 `decisions.batch_id` 指向的批次，因此旧 planned 行不会把旧卡带回页面。focus 生效时，含非 P0 卡的批次不再算当前批，由 planner 重建。`--peek` 使用同一选择规则但全程只读；非 peek 复用当前批时只回写归属、清理重复 planned 行，不新建批次。
+
+批次里每张卡会回写 `decisions.batch_id`。跨窗口重新规划时，卡会从其它 planned 批的 `decision_ids_json` 中移除；空掉的旧批标为 `skipped`。`decide`/`defer` 只按卡片当前 `batch_id` 结算窗口，一次人工操作最多消耗 1 个注意力窗口。
+
+## 数据与 git 策略
+
+- 数据库在 `data/`，**不进 git**；`.gitignore` 覆盖 `/target/`、`/data/`、`*.db*`、`.DS_Store`。
+- `Cargo.lock`、`migrations/`、`tests/`、`snapshots/` 的导出示例进 git。
+- 历史与跨机备份依赖 `cs export` 快照（JSON），SQLite 本身是本地单用户状态。
+- 时间统一 ISO 8601 带 `+08:00`；JSON 列写入前由 serde 校验。
+
+## 测试
+
+```bash
+cargo test
+cargo build --release
+```
+
+- 单元测试：planner 排序/窗口/focus、report 校验、ID 生成、attention 预算。
+- 集成测试 `tests/cli.rs`：`CARGO_BIN_EXE_cs` + `tempfile`，覆盖 init/demo、project、report（含事务与 dry-run）、next/today（含 `--peek` 只读）、decide/defer/focus、audit、doctor（构造 >1 L1、R3 自动默认、4 张批）、export、demo reset、`PORTFOLIO_DB`。
+- cockpit 测试：临时 DB + 随机端口启动 `cs serve`，覆盖 HTML/JSON、CSRF 403、错误 Host 403、R3 400/200、decide/defer/audit close、空项目状态。
+
+## v0 非目标
+
+- 不调用 LLM；`/portfolio` skill 只通过 `cs --json` 读写。
+- 不自动分派、不自动执行默认动作，不做通知 / daemon / 远程访问。
+- 不做多用户、登录、HTTPS、云同步；`cs serve` 仅本机 `127.0.0.1` 单用户。
+- 不接真实项目，先用 demo 数据验证 5 批次模型。
+
+## 下一步
+
+`/portfolio` Claude Code skill：以幕僚长身份调用 `cs today/next/decide/audit`，把 4 个决策窗 + 1 个审计窗串成每日节奏。

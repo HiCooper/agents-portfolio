@@ -1,0 +1,81 @@
+{
+  "project_id": "demo-c",
+  "status": "running",
+  "summary": "迁移脚本已就绪；等待批准",
+  "current_work": "订单表迁移",
+  "next_human_action": "批准迁移窗口",
+  "risks": [
+    {
+      "id": "R-1",
+      "description": "回滚未演练",
+      "severity": "high",
+      "mitigation": "补回滚演练"
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D-DEMO-002",
+      "title": "批准订单表迁移",
+      "question": "是否在周六凌晨执行订单表迁移？",
+      "type": "approve",
+      "priority": "P1",
+      "impact": "high",
+      "reversibility": "costly",
+      "risk_class": "R3",
+      "cost_of_delay": "high",
+      "delay_impact": "功能上线整体延后一周",
+      "deadline": "2026-12-12T17:00:00+08:00",
+      "requested_by": "backend",
+      "recommendation": {
+        "option_id": "approve",
+        "rationale": "试运行通过；回滚已演练；窗口影响 20 分钟",
+        "confidence": 80
+      },
+      "options": [
+        {
+          "id": "approve",
+          "label": "批准",
+          "description": "周六 02:00 执行",
+          "tradeoffs": "需要值班 30 分钟"
+        },
+        {
+          "id": "postpone",
+          "label": "延期",
+          "description": "下周六执行",
+          "tradeoffs": "上线晚一周"
+        },
+        {
+          "id": "reject",
+          "label": "拒绝",
+          "description": "重新设计",
+          "tradeoffs": "返工 3 天"
+        }
+      ],
+      "evidence": [
+        {
+          "type": "command",
+          "ref": "make migrate-dry-run",
+          "summary": "试运行 0 错误",
+          "verified": true
+        },
+        {
+          "type": "test",
+          "ref": "tests/migration/test_orders.py",
+          "summary": "3 个集成测试通过",
+          "verified": true
+        }
+      ],
+      "default_action": {
+        "option_id": "approve",
+        "execute_at": "2026-12-12T17:00:00+08:00",
+        "conditions": "未收到反对且迁移窗口不变",
+        "requires_human": true
+      },
+      "links": [],
+      "display": {
+        "time_to_decide_minutes": 4,
+        "context": "周六 02:00 执行；试运行通过；回滚已验证。"
+      }
+    }
+  ]
+}

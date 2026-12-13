@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit 交互线框 · 非生产</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3f4f6;
+    --panel: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b7280;
+    --line: #9ca3af;
+    --soft: #e5e7eb;
+    --tint: #eef2f7;
+    --accent: #1d4ed8;
+    --danger: #b42318;
+    --warn: #92400e;
+    --ok: #166534;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .sketch-note {
+    max-width: 1520px;
+    margin: 0 auto 10px;
+    padding: 8px 12px;
+    border: 1px dashed var(--line);
+    background: #fffdf5;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .sketch-note strong { color: var(--ink); }
+  .app {
+    max-width: 1520px;
+    margin: 0 auto;
+    height: 830px;
+    display: grid;
+    grid-template-rows: 48px 1fr 44px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  /* header */
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+    background: #fafafa;
+  }
+  .brand { font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .kpis { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  .kpis b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .grow { flex: 1; }
+  .stamp { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .btn {
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 9px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--ink);
+    cursor: default;
+    white-space: nowrap;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { border-color: var(--danger); color: var(--danger); }
+  .btn.ghost { border-color: transparent; color: var(--muted); }
+  .btn.small { font-size: 11px; padding: 3px 7px; }
+  .iconbtn {
+    width: 28px; height: 28px; padding: 0;
+    display: inline-grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 4px;
+    background: #fff; color: var(--muted); font-size: 13px;
+  }
+  /* main */
+  .main { display: grid; grid-template-columns: 360px minmax(0, 1fr); min-height: 0; }
+  .rail { display: grid; grid-template-rows: auto auto 1fr; min-height: 0; border-right: 1px solid var(--line); background: #fcfcfd; }
+  .sectionbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--soft);
+    color: var(--muted);
+    font-size: 10.5px;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+  .sectionbar b { color: var(--ink); font-size: 11px; }
+  .sectionbar .grow { flex: 1; }
+  .projects { overflow: auto; padding: 6px 0; }
+  .prow {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 7px 12px 7px 14px;
+    border: 0;
+    border-left: 3px solid transparent;
+    border-bottom: 1px solid var(--soft);
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    cursor: default;
+  }
+  .prow.on { border-left-color: var(--accent); background: var(--tint); }
+  .prow .l1 { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .prow .name { font-size: 14px; font-weight: 600; }
+  .prow .metric { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .prow .l2, .prow .l3 {
+    display: block;
+    margin-top: 2px; color: var(--muted); font-size: 12px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .prow .l2 b, .prow .l3 b { color: var(--ink); font-weight: 600; }
+  .badge {
+    display: inline-block; padding: 0 5px; border: 1px solid var(--line);
+    border-radius: 999px; font-size: 10px; line-height: 16px; color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.active { border-color: var(--ok); color: var(--ok); }
+  .badge.autonomy { border-color: #8b93a1; color: #4b5563; }
+  .badge.high { border-color: var(--danger); color: var(--danger); }
+  .badge.med { border-color: var(--warn); color: var(--warn); }
+  .badge.r3 { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .badge.rec { border-color: var(--ok); color: var(--ok); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); vertical-align: 1px; margin-right: 3px; }
+  .dot.idle { background: transparent; border: 1px solid var(--muted); }
+  /* detail */
+  .detail {
+    min-height: 0; overflow: auto;
+    border-top: 1px solid var(--line);
+    padding: 10px 12px 14px;
+    background: #fff;
+  }
+  .detail-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .detail-head h2 { margin: 0; font-size: 14px; }
+  .detail-head .grow { flex: 1; }
+  .field { margin-top: 9px; }
+  .field .k { color: var(--muted); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .field .v { margin-top: 2px; }
+  .agents { margin-top: 3px; border: 1px solid var(--soft); border-radius: 4px; }
+  .agent { display: grid; grid-template-columns: 62px 60px 1fr; gap: 6px; padding: 4px 7px; border-top: 1px solid var(--soft); font-size: 12px; }
+  .agent:first-child { border-top: 0; }
+  .agent .role { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .agent .st { color: var(--muted); }
+  .risk { display: flex; gap: 6px; margin-top: 3px; font-size: 12px; }
+  .risk .sev { flex: 0 0 auto; color: var(--danger); font-weight: 600; }
+  .link { color: var(--accent); text-decoration: none; font-size: 12px; }
+  .tiny { color: var(--muted); font-size: 11px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  /* queue */
+  .queue { min-width: 0; display: grid; grid-template-rows: auto 1fr; min-height: 0; background: #fbfbfc; }
+  .queue .sectionbar { background: #fbfbfc; }
+  .qhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 11px; color: var(--muted); }
+  .qhead b { color: var(--ink); font-size: 12px; }
+  .qhead .grow { flex: 1; }
+  .cards { overflow: auto; padding: 8px 10px 12px; display: grid; gap: 8px; align-content: start; }
+  .card { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 5px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .card.r3 { border-left-color: var(--danger); }
+  .cinfo { padding: 8px 10px 9px; min-width: 0; }
+  .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 11px; }
+  .meta .deadline { margin-left: auto; white-space: nowrap; }
+  .ctitle { margin: 5px 0 0; font-size: 15px; font-weight: 600; }
+  .question { margin-top: 1px; font-size: 13px; }
+  .context { margin-top: 2px; color: var(--muted); font-size: 11.5px; }
+  .line { display: flex; gap: 6px; margin-top: 5px; font-size: 12px; align-items: baseline; }
+  .line .tag {
+    flex: 0 0 38px; color: var(--muted); font-size: 10.5px;
+    letter-spacing: .05em; text-transform: uppercase;
+  }
+  .line.rec .tag { color: var(--ok); font-weight: 600; }
+  .line.default .tag { color: var(--warn); font-weight: 600; }
+  .line .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .evidence { color: var(--muted); font-size: 11.5px; }
+  .evidence .ok { color: var(--ok); }
+  .caction { border-left: 1px solid var(--soft); padding: 8px; background: #fdfdfe; display: flex; flex-direction: column; gap: 4px; }
+  .caction .label { color: var(--muted); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; }
+  .opt {
+    display: grid; grid-template-columns: 1fr auto; gap: 1px 8px;
+    padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px;
+    background: #fff; text-align: left; font: inherit; color: inherit; cursor: default;
+  }
+  .opt .ol { font-size: 12px; font-weight: 600; }
+  .opt .ot { grid-column: 1 / -1; color: var(--muted); font-size: 10.5px; }
+  .opt.recopt { border-color: var(--ok); background: #f2fbf4; }
+  .opt.recopt .ol::after { content: " · 推荐"; color: var(--ok); font-weight: 400; font-size: 10.5px; }
+  .opt .arr { color: var(--muted); font-size: 11px; }
+  .note { width: 100%; font: inherit; font-size: 11.5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; margin-top: 2px; }
+  .deferrow { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .deferrow .btn { flex: 1; }
+  .ghostline { color: var(--muted); font-size: 11px; margin-top: auto; }
+  /* audit */
+  .audit {
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 14px;
+    border-top: 1px solid var(--line);
+    background: #fafafa;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow-x: auto;
+  }
+  .audit b { color: var(--ink); font-weight: 600; }
+  .audit .grow { flex: 1; }
+  .audit .btn { flex: 0 0 auto; }
+  /* annotation */
+  .notes { max-width: 1520px; margin: 12px auto 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .notes div { background: #fff; border: 1px dashed var(--line); padding: 8px 10px; font-size: 12px; color: var(--muted); }
+  .notes b { color: var(--ink); }
+  @media (max-width: 980px) {
+    body { padding: 8px; }
+    .app { height: auto; grid-template-rows: auto auto auto; }
+    .top { flex-wrap: wrap; padding: 8px 10px; gap: 6px 10px; }
+    .kpis { order: 3; width: 100%; }
+    .main { grid-template-columns: 1fr; }
+    .rail { border-right: 0; }
+    .queue { border-top: 1px solid var(--line); }
+    .card { grid-template-columns: 1fr; }
+    .caction { border-left: 0; border-top: 1px solid var(--soft); }
+    .audit { flex-wrap: wrap; padding: 8px 10px; white-space: normal; }
+    .notes { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 480px) {
+    .brand { font-size: 14px; }
+    .stamp { display: none; }
+    .prow .metric { margin-left: 0; }
+    .agent { grid-template-columns: 60px 1fr; }
+    .agent .task { grid-column: 1 / -1; padding-left: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="sketch-note">
+  <strong>交互线框 · 非生产代码 · 不接 API。</strong>
+  用于确认布局、信息层级与交互落点；颜色/字号/间距以视觉 spec 为准。
+  项目详情数据为示意值，字段以后端 <span class="mono">data-spec.md</span> 为准。
+</div>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">组合驾驶舱</div>
+    <div class="date">2026-12-12</div>
+    <div class="kpis">
+      <span>决策窗 <b>0/4</b></span>
+      <span>今日卡片 <b>0</b></span>
+      <span>预算 <b>正常</b></span>
+      <span>当前批 <b>2 张</b></span>
+    </div>
+    <div class="grow"></div>
+    <div class="stamp">最后刷新 22:31:08</div>
+    <button class="btn" type="button">刷新</button>
+    <button class="iconbtn" type="button" aria-label="快捷键帮助">?</button>
+  </header>
+
+  <main class="main">
+    <!-- 左列：项目列表 + 详情 -->
+    <section class="rail" aria-label="项目列表与详情">
+      <div class="sectionbar"><b>项目 3</b><span class="grow"></span><span>选中行查看详情</span></div>
+      <div class="projects">
+        <button class="prow" type="button">
+          <span class="l1">
+            <span class="name">基础设施</span>
+            <span class="badge active"><span class="dot"></span>活跃</span>
+            <span class="badge autonomy">L3 托管</span>
+            <span class="metric">运行 0 · 待决 0</span>
+          </span>
+          <span class="l2"><b>目标：</b>保持本地基础设施稳定，支撑三个项目并行</span>
+          <span class="l3"><b>在做：</b>例行巡检与容量维护　　　　　上报 21:50</span>
+        </button>
+
+        <button class="prow" type="button">
+          <span class="l1">
+            <span class="name">缓存优化</span>
+            <span class="badge active"><span class="dot"></span>活跃</span>
+            <span class="badge autonomy">L2 授权</span>
+            <span class="badge med">中风险</span>
+            <span class="metric">运行 1 · 待决 1</span>
+          </span>
+          <span class="l2"><b>目标：</b>把 p95 延迟压到 80ms 以内</span>
+          <span class="l3"><b>在做：</b>压测本地缓存与 Redis 两种方案　　　上报 22:10</span>
+        </button>
+
+        <button class="prow on" type="button" aria-current="true">
+          <span class="l1">
+            <span class="name">订单迁移</span>
+            <span class="badge active"><span class="dot"></span>活跃</span>
+            <span class="badge autonomy">L1 逐项批准</span>
+            <span class="badge high">高风险</span>
+            <span class="metric">运行 1 · 待决 2</span>
+          </span>
+          <span class="l2"><b>目标：</b>两周内完成订单表迁移并保持回滚可用</span>
+          <span class="l3"><b>在做：</b>订单表迁移　　　　　　　　　　上报 22:00</span>
+        </button>
+      </div>
+
+      <div class="detail" aria-label="项目详情：订单迁移">
+        <div class="detail-head">
+          <h2>订单迁移</h2>
+          <span class="badge active"><span class="dot"></span>活跃</span>
+          <span class="badge autonomy">L1 逐项批准</span>
+          <span class="grow"></span>
+          <button class="btn ghost small" type="button">收起 ×</button>
+        </div>
+
+        <div class="field">
+          <div class="k">目标</div>
+          <div class="v">两周内完成订单表迁移并保持回滚可用</div>
+        </div>
+
+        <div class="field">
+          <div class="k">当前工作</div>
+          <div class="v">订单表迁移</div>
+        </div>
+
+        <div class="field">
+          <div class="k">Agents　运行 1 / 总 1</div>
+          <div class="agents">
+            <div class="agent">
+              <span><span class="dot"></span>运行中</span>
+              <span class="role">backend</span>
+              <span class="task">迁移脚本</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="k">风险 1</div>
+          <div class="risk"><span class="sev">[高]</span><span>回滚未演练 — 缓解：补回滚演练</span></div>
+        </div>
+
+        <div class="field">
+          <div class="k">待决策</div>
+          <div class="v">2 张（当前批 2 张）　<a class="link" href="#queue">定位当前批卡片 →</a></div>
+        </div>
+
+        <div class="field">
+          <div class="k">下一个需要你的事</div>
+          <div class="v">批准迁移窗口</div>
+        </div>
+
+        <div class="field">
+          <div class="k">上报</div>
+          <div class="v tiny">2026-12-12 22:00（32 分钟前）</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右列：决策队列 -->
+    <section class="queue" id="queue" aria-label="当前批决策">
+      <div class="sectionbar"><b>当前批</b><span>决策队列</span><span class="grow"></span><span>一次处理一张</span></div>
+      <div class="qhead">
+        <b>B-20261212-01</b>
+        <span>下一窗口</span>
+        <span>demo-c</span>
+        <span>2 张卡</span>
+        <span class="grow"></span>
+        <span>顺序按接口返回</span>
+      </div>
+
+      <div class="cards">
+        <!-- 卡 1：R3 -->
+        <article class="card r3" aria-label="决策 D-DEMO-002">
+          <div class="cinfo">
+            <div class="meta">
+              <span class="badge high">P1 高</span>
+              <span class="badge r3">R3 不可逆/生产</span>
+              <span class="mono">D-DEMO-002</span>
+              <span>demo-c</span>
+              <span class="deadline">截止 2h · 预计 4 分钟</span>
+            </div>
+            <h3 class="ctitle">批准订单表迁移</h3>
+            <div class="question">是否在周六凌晨执行订单表迁移？</div>
+            <div class="context">背景：周六 02:00 执行；试运行通过；回滚已验证。</div>
+
+            <div class="line rec">
+              <span class="tag">推荐</span>
+              <span class="val"><b>批准</b> · 80% — 试运行通过；回滚已演练；窗口影响 20 分钟</span>
+            </div>
+            <div class="line default">
+              <span class="tag">默认</span>
+              <span class="val">批准 @ 12-13 00:26 · 需人工确认 · 不会自动执行</span>
+            </div>
+            <div class="line">
+              <span class="tag">证据</span>
+              <span class="val evidence"><span class="ok">2/2 已验证</span>　✓ make migrate-dry-run　✓ tests/migration/test_orders.py</span>
+            </div>
+            <div class="line">
+              <span class="tag">影响</span>
+              <span class="val tiny">影响 高 · 可逆 代价高 · 延期影响：功能上线整体延后一周</span>
+            </div>
+          </div>
+
+          <div class="caction">
+            <div class="label">选择（点击即记录）</div>
+            <button class="opt recopt" type="button"><span class="ol">批准</span><span class="arr">›</span><span class="ot">需要值班 30 分钟</span></button>
+            <button class="opt" type="button"><span class="ol">延期</span><span class="arr">›</span><span class="ot">下周六执行，上线晚一周</span></button>
+            <button class="opt" type="button"><span class="ol">拒绝</span><span class="arr">›</span><span class="ot">返工 3 天</span></button>
+            <input class="note" type="text" placeholder="备注（随决策/延后记录，可选）" aria-label="决策备注">
+            <div class="deferrow">
+              <button class="btn" type="button">延后处理…</button>
+            </div>
+            <div class="ghostline">R3 选择后会二次确认；不会自动执行默认动作。</div>
+          </div>
+        </article>
+
+        <!-- 卡 2：R1 -->
+        <article class="card" aria-label="决策 D-DEMO-003">
+          <div class="cinfo">
+            <div class="meta">
+              <span class="badge">P2 中</span>
+              <span class="badge">R1 本地可逆</span>
+              <span class="mono">D-DEMO-003</span>
+              <span>demo-c</span>
+              <span class="deadline">无截止 · 预计 2 分钟</span>
+            </div>
+            <h3 class="ctitle">确定重试策略</h3>
+            <div class="question">固定间隔还是指数退避？</div>
+            <div class="context">背景：重试策略待确认。</div>
+
+            <div class="line rec">
+              <span class="tag">推荐</span>
+              <span class="val"><b>指数退避</b> · 60% — 避免重试风暴</span>
+            </div>
+            <div class="line default">
+              <span class="tag">默认</span>
+              <span class="val">指数退避 @ 12-13 04:26 · 非人工 · 不会自动执行</span>
+            </div>
+            <div class="line">
+              <span class="tag">证据</span>
+              <span class="val evidence"><span class="ok">1/1 已验证</span>　✓ tests/retry.rs</span>
+            </div>
+            <div class="line">
+              <span class="tag">影响</span>
+              <span class="val tiny">影响 中 · 可逆 可逆</span>
+            </div>
+          </div>
+
+          <div class="caction">
+            <div class="label">选择（点击即记录）</div>
+            <button class="opt" type="button"><span class="ol">固定间隔</span><span class="arr">›</span><span class="ot">每 5s 重试，实现简单</span></button>
+            <button class="opt recopt" type="button"><span class="ol">指数退避</span><span class="arr">›</span><span class="ot">1s/2s/4s，需要上限</span></button>
+            <input class="note" type="text" placeholder="备注（随决策/延后记录，可选）" aria-label="决策备注">
+            <div class="deferrow">
+              <button class="btn" type="button">延后处理…</button>
+            </div>
+            <div class="ghostline">第 3 张卡在此下方滚动；首屏保证 2 张完整。</div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="audit">
+    <span>审计 <b>2026-12-12</b></span>
+    <span>待决策 <b>2</b></span>
+    <span>今日已决策 <b>0</b></span>
+    <span>今日已延期 <b>0</b></span>
+    <span>窗口 <b>0/4</b></span>
+    <span>今日卡片 <b>0</b></span>
+    <span>预算 <b>正常</b></span>
+    <span class="grow"></span>
+    <button class="btn danger" type="button">关闭审计</button>
+  </footer>
+</div>
+
+<div class="notes">
+  <div><b>项目选择</b>：点击行 → 左下详情原地更新；`j/k` 或 `1–3` 切换；`Esc` 收起详情，`Enter` 展开。不离开页面。</div>
+  <div><b>决策卡</b>：左信息、右操作；推荐/默认/证据各一行；选项点击即记录；R3 弹二次确认，默认焦点在「返回，不做决定」。</div>
+  <div><b>移动端</b>：<span class="mono">≤980px</span> 单列；详情在选中行下展开；操作栏堆叠；审计不 sticky；320px 无横向滚动。</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,2482 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="__CSRF_TOKEN__">
+<title>组合驾驶舱</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg-canvas: #EFF1F4;
+    --bg-raised: #FFFFFF;
+    --bg-sunken: #E6E9ED;
+    --bg-hover: #E5E8EC;
+    --bg-selected: #FFFFFF;
+    --bg-accent-tint: #EDF3FC;
+    --bg-ok-tint: #EAF7EE;
+    --bg-ok-tint-hover: #DFF2E6;
+    --bg-warn-tint: #FFF6E0;
+    --bg-danger-tint: #FDECEA;
+    --line: #E3E6EA;
+    --text: #1A1D21;
+    --text-2: #49515A;
+    --text-3: #5F6974;
+    --text-link: #0550AE;
+    --text-on-solid: #FFFFFF;
+    --accent: #0969DA;
+    --accent-hover: #0757B8;
+    --accent-press: #064A9E;
+    --ok: #1A7F37;
+    --ok-text: #146C2E;
+    --warn: #9A6700;
+    --warn-text: #7A5200;
+    --danger: #CF222E;
+    --danger-text: #B42318;
+    --danger-solid: #C93C37;
+    --danger-solid-hover: #B42318;
+    --focus: #0969DA;
+    --scrim: rgba(15, 23, 42, .48);
+    --shadow-modal: 0 16px 40px rgba(15, 23, 42, .18);
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --fs-11: 11px;
+    --lh-11: 15px;
+    --fs-12: 12px;
+    --lh-12: 17px;
+    --fs-13: 13px;
+    --lh-13: 19px;
+    --fs-14: 14px;
+    --lh-14: 20px;
+    --fs-15: 15px;
+    --lh-15: 21px;
+    --space-2: 2px;
+    --space-4: 4px;
+    --space-6: 6px;
+    --space-8: 8px;
+    --space-10: 10px;
+    --space-12: 12px;
+    --space-16: 16px;
+    --space-20: 20px;
+    --space-24: 24px;
+    --space-32: 32px;
+    --radius-3: 3px;
+    --radius-4: 4px;
+    --radius-6: 6px;
+    --radius-8: 8px;
+    --w-rail: 360px;
+    --w-action: 300px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg-canvas: #0D1117;
+      --bg-raised: #161B22;
+      --bg-sunken: #0B0F15;
+      --bg-hover: #151C24;
+      --bg-selected: #1B2430;
+      --bg-accent-tint: #14263F;
+      --bg-ok-tint: #12261A;
+      --bg-ok-tint-hover: #17331F;
+      --bg-warn-tint: #2A2210;
+      --bg-danger-tint: #3A1418;
+      --line: #242C37;
+      --text: #E6EDF3;
+      --text-2: #C3CBD5;
+      --text-3: #9AA5B1;
+      --text-link: #79B8FF;
+      --accent: #1F6FEB;
+      --accent-hover: #1A5FCC;
+      --accent-press: #164FA8;
+      --ok: #3FB950;
+      --ok-text: #56D364;
+      --warn: #D29922;
+      --warn-text: #E3B341;
+      --danger: #DA3633;
+      --danger-text: #FF7B72;
+      --danger-solid: #C93C37;
+      --danger-solid-hover: #B62324;
+      --focus: #4493F8;
+      --scrim: rgba(0, 0, 0, .64);
+      --shadow-modal: 0 16px 40px rgba(0, 0, 0, .55);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg-canvas);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: var(--fs-13);
+    line-height: var(--lh-13);
+    overflow: hidden;
+  }
+  [hidden] { display: none !important; }
+  h1, h2, h3, p, ul, dl, dd { margin: 0; }
+  ul { padding: 0; list-style: none; }
+  dl { padding: 0; }
+  button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  button:disabled { cursor: not-allowed; }
+  input { font: inherit; }
+  .mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .num { font-variant-numeric: tabular-nums; }
+  .tiny { font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+  .muted { color: var(--text-3); }
+  .strong { font-weight: 600; }
+  .grow { flex: 1; }
+  .is-ok-text { color: var(--ok-text); }
+  .is-warn-text { color: var(--warn-text); }
+  .is-danger-text { color: var(--danger-text); }
+  .eyebrow { font-size: var(--fs-11); line-height: var(--lh-11); font-weight: 600; color: var(--text-2); }
+  .sep { color: var(--text-3); }
+
+  .app {
+    display: grid;
+    grid-template-rows: 48px auto minmax(0, 1fr) 44px;
+    height: 100dvh;
+    min-width: 0;
+  }
+
+  /* header ---------------------------------------------------------------- */
+  .app-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    padding: 0 var(--space-16);
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-canvas);
+    min-width: 0;
+  }
+  .brand {
+    font-size: var(--fs-15);
+    line-height: var(--lh-15);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .header-date { font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-3); white-space: nowrap; }
+  .kpis { display: flex; align-items: baseline; gap: var(--space-16); white-space: nowrap; }
+  .kpi { display: inline-flex; align-items: baseline; gap: var(--space-4); }
+  .kpi-k { font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+  .kpi-v { font-size: var(--fs-12); line-height: var(--lh-12); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stamp {
+    margin-left: auto;
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .stamp.is-warn { color: var(--warn-text); }
+  .header-actions { display: flex; align-items: center; gap: var(--space-4); }
+
+  /* buttons --------------------------------------------------------------- */
+  .prow, .btn, .iconbtn, .opt, .link, .note, .defer-time, .audit-toggle {
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-6);
+    height: 28px;
+    padding: 0 var(--space-12);
+    border-radius: var(--radius-4);
+    font-size: var(--fs-12);
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .btn-ghost { color: var(--text-2); }
+  .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); }
+  .btn-tonal { background: var(--bg-sunken); color: var(--text-2); }
+  .btn-tonal:hover:not(:disabled) { background: var(--bg-hover); }
+  .btn-primary { background: var(--accent); color: var(--text-on-solid); font-weight: 600; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-primary:active:not(:disabled) { background: var(--accent-press); }
+  .btn-danger-ghost { color: var(--danger-text); }
+  .btn-danger-ghost:hover:not(:disabled) { background: var(--bg-danger-tint); }
+  .btn-danger-solid { background: var(--danger-solid); color: var(--text-on-solid); font-weight: 600; }
+  .btn-danger-solid:hover:not(:disabled) { background: var(--danger-solid-hover); }
+  .btn:disabled {
+    color: var(--text-3);
+    background: var(--bg-sunken);
+  }
+  .btn-ghost:disabled, .btn-danger-ghost:disabled { background: transparent; }
+  .btn-sm { height: 24px; padding: 0 var(--space-8); font-size: var(--fs-11); }
+  .btn-xs { height: 24px; padding: 0 var(--space-6); font-size: var(--fs-11); }
+  .iconbtn {
+    width: 28px;
+    height: 28px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: var(--radius-4);
+    color: var(--text-2);
+    font-size: var(--fs-13);
+  }
+  .iconbtn:hover { background: var(--bg-hover); }
+  .iconbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .link {
+    display: inline;
+    padding: 0;
+    border-radius: var(--radius-3);
+    color: var(--text-link);
+    font: inherit;
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+    text-align: left;
+  }
+  .link:hover { text-decoration: underline; }
+  .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* banners --------------------------------------------------------------- */
+  .banners { min-width: 0; }
+  .banner {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-12);
+    padding: var(--space-8) var(--space-16);
+    border-left: 3px solid var(--danger);
+    background: var(--bg-danger-tint);
+    color: var(--danger-text);
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+  }
+  .banner.is-warn { border-left-color: var(--warn); background: var(--bg-warn-tint); color: var(--warn-text); }
+  .banner-body { min-width: 0; }
+  .banner-title { font-weight: 600; }
+  .banner-list { margin-top: var(--space-2); }
+  .banner-list li { margin-top: var(--space-2); }
+  .banner .btn { margin-left: auto; flex: none; }
+
+  /* main / rail ----------------------------------------------------------- */
+  .app-main {
+    display: grid;
+    grid-template-columns: var(--w-rail) minmax(0, 1fr);
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16);
+    min-height: 0;
+    min-width: 0;
+  }
+  .rail {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .rail-head {
+    flex: none;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .rail-hint { margin-left: auto; font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+  .projects {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-height: 244px;
+    overflow: auto;
+    min-width: 0;
+  }
+
+  .prow {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-2);
+    width: 100%;
+    height: 76px;
+    padding: var(--space-8) var(--space-10);
+    border-radius: var(--radius-6);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    flex: none;
+  }
+  .prow:hover:not(.is-selected):not(.is-skeleton) { background: var(--bg-hover); }
+  .prow:active:not(.is-skeleton) { background: var(--bg-accent-tint); }
+  .prow.is-selected { background: var(--bg-selected); }
+  .prow.is-selected::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: var(--space-6);
+    bottom: var(--space-6);
+    width: 3px;
+    border-radius: var(--radius-3);
+    background: var(--accent);
+  }
+  .prow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .prow-top { display: flex; align-items: baseline; gap: var(--space-6); min-width: 0; }
+  .prow-name {
+    font-size: var(--fs-14);
+    line-height: var(--lh-14);
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prow-right {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-6);
+    white-space: nowrap;
+    flex: none;
+  }
+  .prow-metrics { font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .prow-metrics .on { color: var(--text-2); }
+  .prow-metrics .pending { color: var(--text-link); font-weight: 600; }
+  .prow-risk { font-size: var(--fs-11); line-height: var(--lh-11); font-weight: 600; color: var(--text-3); }
+  .prow-risk.is-high, .risk-sev.is-high { color: var(--danger-text); }
+  .prow-risk.is-med, .risk-sev.is-med { color: var(--warn-text); }
+  .prow-risk.is-low, .risk-sev.is-low { color: var(--text-3); }
+  .prow-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-4);
+    min-width: 0;
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+  }
+  .prow-k { flex: none; width: 24px; font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+  .prow-v { min-width: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow-v.is-missing { color: var(--text-3); }
+  .prow-line .stamp { flex: none; margin-left: auto; font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+
+  /* status ---------------------------------------------------------------- */
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    font-weight: 600;
+    color: var(--ok-text);
+    white-space: nowrap;
+    flex: none;
+  }
+  .status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+  .status.is-paused { color: var(--warn-text); }
+  .status.is-paused .dot { background: var(--warn); }
+  .status.is-queued, .status.is-archived, .status.is-idle { color: var(--text-3); }
+  .status.is-queued .dot, .status.is-idle .dot { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+  .status.is-archived .dot { background: var(--text-3); }
+  .status.is-blocked { color: var(--danger-text); }
+  .status.is-blocked .dot { background: var(--danger); }
+  .autonomy {
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 92px;
+    flex: none;
+  }
+
+  /* detail ---------------------------------------------------------------- */
+  .detail {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin-top: var(--space-12);
+    padding: var(--space-12) var(--space-12) var(--space-16);
+    border-top: 1px solid var(--line);
+  }
+  .detail-head { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
+  .detail-name {
+    font-size: var(--fs-14);
+    line-height: var(--lh-14);
+    font-weight: 600;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .detail-name:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+  .detail-head .btn { margin-left: auto; flex: none; }
+  .field { margin-top: var(--space-12); }
+  .field:first-of-type { margin-top: var(--space-16); }
+  .detail-head + .field { margin-top: var(--space-16); }
+  .field-k-row { display: flex; align-items: baseline; gap: var(--space-8); }
+  .field-k { font-size: var(--fs-11); line-height: var(--lh-11); font-weight: 600; color: var(--text-3); }
+  .field-meta { margin-left: auto; font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .field-v { margin-top: var(--space-4); font-size: var(--fs-13); line-height: var(--lh-13); overflow-wrap: anywhere; }
+  .field-v.is-missing { color: var(--text-3); font-size: var(--fs-12); line-height: var(--lh-12); }
+  .field-v.is-strong { font-weight: 600; }
+  .agents { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-4); }
+  .agent {
+    display: grid;
+    grid-template-columns: 64px 64px minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: baseline;
+    padding: var(--space-2) 0;
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+  }
+  .agent-role { font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-3); overflow-wrap: anywhere; }
+  .agent-task { min-width: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .risks { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-4); }
+  .risk-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--space-6); font-size: var(--fs-12); line-height: var(--lh-12); }
+  .risk-sev { font-size: var(--fs-11); line-height: var(--lh-11); font-weight: 600; }
+  .risk-desc { color: var(--text-2); overflow-wrap: anywhere; }
+  .risk-mit { color: var(--text-3); }
+  .detail-foot {
+    margin-top: var(--space-12);
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .detail-foot.is-warn { color: var(--warn-text); }
+  .detail-collapsed {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: 32px;
+    padding: var(--space-4) var(--space-2);
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+    color: var(--text-3);
+  }
+
+  /* queue ----------------------------------------------------------------- */
+  .queue { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .batch-head {
+    flex: none;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    border-bottom: 1px solid var(--line);
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .batch-id { font-family: var(--font-mono); font-size: var(--fs-12); font-weight: 600; color: var(--text); }
+  .batch-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .cards {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-10);
+    padding: var(--space-10) 0 var(--space-12);
+    align-content: start;
+  }
+
+  .card {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--w-action);
+    min-height: 220px;
+    background: var(--bg-raised);
+    border-radius: var(--radius-6);
+    overflow: hidden;
+  }
+  .card:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .card-info { min-width: 0; padding: var(--space-12); }
+  .card-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    flex-wrap: wrap;
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+  }
+  .prio { font-weight: 600; color: var(--text-2); }
+  .prio.is-p0 { color: var(--danger-text); }
+  .prio.is-p2, .prio.is-p3 { font-weight: 400; color: var(--text-3); }
+  .r3-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 var(--space-6);
+    border-radius: var(--radius-3);
+    background: var(--danger-solid);
+    color: var(--text-on-solid);
+    font-size: var(--fs-11);
+    line-height: 1;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .risk-tag { color: var(--text-3); white-space: nowrap; }
+  .card-deadline { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .card-title {
+    margin: var(--space-6) 0 0;
+    font-size: var(--fs-15);
+    line-height: var(--lh-15);
+    font-weight: 600;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .card-question {
+    margin: var(--space-2) 0 0;
+    font-size: var(--fs-13);
+    line-height: var(--lh-13);
+    color: var(--text-2);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .card-context {
+    margin: var(--space-2) 0 0;
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+    color: var(--text-3);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .fact {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr);
+    gap: var(--space-6);
+    margin-top: var(--space-6);
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+  }
+  .fact-k { font-size: var(--fs-11); line-height: var(--lh-11); font-weight: 600; color: var(--text-3); }
+  .fact-k.is-ok { color: var(--ok-text); }
+  .fact-k.is-warn { color: var(--warn-text); }
+  .fact-v { min-width: 0; color: var(--text-2); overflow-wrap: anywhere; }
+  .fact-v.is-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .fact-v b { font-weight: 600; color: var(--text); }
+  .fact-v .tiny { font-size: var(--fs-11); line-height: var(--lh-11); }
+  .evidence {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4) var(--space-6);
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+  }
+  .ev-item {
+    font-family: var(--font-mono);
+    max-width: 46%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ev-ok { color: var(--ok-text); }
+  .ev-bad { color: var(--danger-text); }
+
+  .card-action {
+    min-width: 0;
+    padding: var(--space-10);
+    background: var(--bg-sunken);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .action-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-6);
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    font-weight: 600;
+    color: var(--text-3);
+  }
+  .action-label span:last-child { font-weight: 400; }
+  .opt {
+    display: grid;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-6) var(--space-8);
+    border-radius: var(--radius-4);
+    text-align: left;
+    color: inherit;
+  }
+  .opt:hover:not(:disabled) { background: var(--bg-raised); }
+  .opt:active:not(:disabled) { background: var(--bg-accent-tint); }
+  .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .opt.is-rec { background: var(--bg-ok-tint); }
+  .opt.is-rec:hover:not(:disabled) { background: var(--bg-ok-tint-hover); }
+  .opt:disabled { background: transparent; }
+  .opt-row { display: flex; align-items: baseline; gap: var(--space-6); min-width: 0; }
+  .opt-label { font-size: var(--fs-12); line-height: var(--lh-12); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .opt-tag { font-size: var(--fs-11); line-height: var(--lh-11); font-weight: 600; color: var(--ok-text); }
+  .opt-arrow { margin-left: auto; font-size: var(--fs-12); color: var(--text-3); }
+  .opt-desc {
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .opt.is-rec .opt-label { color: var(--ok-text); }
+  .opt:disabled .opt-label, .opt:disabled .opt-desc, .opt:disabled .opt-arrow, .opt:disabled .opt-tag { color: var(--text-3); }
+  .note {
+    width: 100%;
+    height: 28px;
+    margin-top: var(--space-2);
+    padding: 0 var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-4);
+    background: var(--bg-raised);
+    color: var(--text);
+    font-size: var(--fs-12);
+  }
+  .note::placeholder { color: var(--text-3); }
+  .note:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .note:disabled, .defer-time:disabled { color: var(--text-3); background: var(--bg-sunken); }
+  .btn-defer { align-self: flex-start; height: 28px; padding: 0 var(--space-6); color: var(--text-2); }
+  .action-help { margin-top: var(--space-2); font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+  .action-help.is-error { color: var(--danger-text); }
+  .defer-editor { display: grid; gap: var(--space-4); margin-top: var(--space-2); }
+  .defer-time {
+    width: 100%;
+    height: 28px;
+    padding: 0 var(--space-8);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-4);
+    background: var(--bg-raised);
+    color: var(--text);
+    font-size: var(--fs-12);
+  }
+  .defer-time:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .defer-actions { display: flex; gap: var(--space-6); }
+  .card-error { margin-top: var(--space-4); font-size: var(--fs-11); line-height: var(--lh-11); color: var(--danger-text); }
+
+  /* empty / quiet / loading ---------------------------------------------- */
+  .queue-empty { padding: var(--space-12) 0; max-width: 60ch; }
+  .quiet-title { font-size: var(--fs-13); line-height: var(--lh-13); font-weight: 600; }
+  .quiet-text { margin-top: var(--space-4); font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-3); }
+  .empty-note { padding: var(--space-12) var(--space-4); max-width: 60ch; }
+  .empty-note .quiet-title { font-size: var(--fs-13); }
+  .empty-note code { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-2); }
+  .fatal { padding: var(--space-12) var(--space-4); max-width: 60ch; }
+  .fatal .quiet-title { color: var(--danger-text); }
+  .fatal .btn { margin-top: var(--space-8); }
+  .skeleton {
+    background: var(--bg-sunken);
+    border-radius: var(--radius-4);
+    animation: skeleton-pulse 1.6s ease-in-out infinite;
+  }
+  .prow.is-skeleton { pointer-events: none; }
+  .skeleton-line { height: 10px; border-radius: var(--radius-3); background: var(--bg-sunken); }
+  .prow.is-skeleton .skeleton-line:nth-child(1) { width: 46%; }
+  .prow.is-skeleton .skeleton-line:nth-child(2) { width: 82%; margin-top: var(--space-8); }
+  .prow.is-skeleton .skeleton-line:nth-child(3) { width: 64%; margin-top: var(--space-6); }
+  .card.is-skeleton { min-height: 220px; }
+  .card.is-skeleton .card-info { display: flex; flex-direction: column; gap: var(--space-8); }
+  .card.is-skeleton .skeleton-line:nth-child(1) { width: 30%; }
+  .card.is-skeleton .skeleton-line:nth-child(2) { width: 60%; height: 16px; }
+  .card.is-skeleton .skeleton-line:nth-child(3) { width: 78%; }
+  .card.is-skeleton .skeleton-line:nth-child(4) { width: 54%; }
+  .card.is-skeleton .card-action { background: var(--bg-sunken); }
+  @keyframes skeleton-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+  /* audit ----------------------------------------------------------------- */
+  .audit {
+    display: flex;
+    align-items: center;
+    gap: var(--space-16);
+    padding: 0 var(--space-16);
+    border-top: 1px solid var(--line);
+    background: var(--bg-canvas);
+    font-size: var(--fs-12);
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .audit:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .audit-body { display: flex; align-items: center; gap: var(--space-16); min-width: 0; flex: 1; }
+  .audit-lead { font-size: var(--fs-11); font-weight: 600; color: var(--text-3); white-space: nowrap; }
+  .audit-lead .num { font-size: var(--fs-12); font-weight: 400; color: var(--text-2); }
+  .audit-item { display: inline-flex; align-items: baseline; gap: var(--space-4); }
+  .audit-k { font-size: var(--fs-11); color: var(--text-3); }
+  .audit-v { font-size: var(--fs-12); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .audit .grow { flex: 1; }
+  .audit-closed { color: var(--ok-text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .audit-summary { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; max-width: 36ch; }
+  .audit-toggle { display: none; }
+
+  /* modal ----------------------------------------------------------------- */
+  .modal-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: var(--space-16);
+    background: var(--scrim);
+  }
+  .modal-layer { animation: layer-in 160ms ease-out; }
+  .modal {
+    width: 420px;
+    max-width: 100%;
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    padding: var(--space-20);
+    border-radius: var(--radius-8);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-modal);
+    animation: modal-in 160ms ease-out;
+  }
+  @keyframes layer-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes modal-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: scale(1); } }
+  .modal:focus { outline: none; }
+  .modal-head { display: flex; align-items: center; gap: var(--space-8); }
+  .modal-head h3 { font-size: var(--fs-15); line-height: var(--lh-15); font-weight: 600; }
+  .dot-danger { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); flex: none; }
+  .modal-sub { margin-top: var(--space-4); font-size: var(--fs-12); line-height: var(--lh-12); color: var(--text-3); overflow-wrap: anywhere; }
+  .modal-body { margin-top: var(--space-12); font-size: var(--fs-13); line-height: var(--lh-13); }
+  .modal-fields { margin-top: var(--space-16); display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-12) var(--space-16); }
+  .modal-k { display: block; font-size: var(--fs-11); line-height: var(--lh-11); color: var(--text-3); }
+  .modal-v { display: block; margin-top: var(--space-2); font-size: var(--fs-12); line-height: var(--lh-12); font-weight: 600; overflow-wrap: anywhere; }
+  .modal-note {
+    margin-top: var(--space-16);
+    padding: var(--space-8) var(--space-10);
+    border-radius: var(--radius-4);
+    background: var(--bg-sunken);
+    font-size: var(--fs-12);
+    line-height: var(--lh-12);
+    color: var(--text-2);
+  }
+  .modal-error { margin-top: var(--space-12); font-size: var(--fs-12); line-height: var(--lh-12); color: var(--danger-text); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-8); margin-top: var(--space-20); }
+  .modal-actions .btn { height: 32px; }
+  .help-list { display: grid; gap: var(--space-6); margin-top: var(--space-12); }
+  .help-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-8); align-items: baseline; font-size: var(--fs-12); line-height: var(--lh-12); }
+  .help-row dt { color: var(--text-2); }
+  .help-row dd { margin: 0; color: var(--text-3); }
+  kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-3);
+    background: var(--bg-sunken);
+    color: var(--text-2);
+    font-family: var(--font-mono);
+    font-size: var(--fs-11);
+    line-height: var(--lh-11);
+    text-align: center;
+  }
+
+  /* responsive ------------------------------------------------------------ */
+  @media (max-width: 1199px) {
+    .app-main { grid-template-columns: 320px minmax(0, 1fr); }
+    .card { grid-template-columns: minmax(0, 1fr) 280px; }
+  }
+  @media (max-width: 959px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100dvh; grid-template-rows: auto auto auto; }
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      flex-wrap: wrap;
+      gap: var(--space-4) var(--space-12);
+      padding: var(--space-8) var(--space-12);
+      min-height: 48px;
+    }
+    .stamp { display: none; }
+    .app-main { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-12); }
+    .rail, .queue { width: 100%; }
+    .projects { max-height: none; overflow: visible; }
+    .prow { height: auto; min-height: 76px; }
+    .btn { min-height: 40px; }
+    .iconbtn { width: 40px; height: 40px; }
+    .opt { min-height: 44px; }
+    .note, .defer-time { height: 36px; }
+    .btn-defer { height: 40px; }
+    .autonomy { max-width: none; }
+    .detail {
+      flex: none;
+      margin-top: calc(0px - var(--space-4));
+      padding: var(--space-12);
+      background: var(--bg-raised);
+      border-radius: 0 0 var(--radius-6) var(--radius-6);
+    }
+    .prow.is-selected { border-radius: var(--radius-6) var(--radius-6) 0 0; }
+    .cards { overflow: visible; padding: var(--space-10) 0 0; }
+    .card { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .card-action { padding: var(--space-10) var(--space-12) var(--space-12); }
+    .card-deadline { margin-left: 0; }
+    .audit {
+      height: auto;
+      min-height: 44px;
+      padding: 0 var(--space-12);
+      white-space: normal;
+      overflow: visible;
+    }
+    .audit-toggle {
+      display: flex;
+      align-items: center;
+      gap: var(--space-6);
+      width: 100%;
+      min-height: 40px;
+      font-size: var(--fs-12);
+      color: var(--text-3);
+      text-align: left;
+    }
+    .audit-toggle .chev { margin-left: auto; }
+    .audit.is-collapsed .audit-body { display: none; }
+    .audit-body { flex-wrap: wrap; gap: var(--space-8) var(--space-16); padding: var(--space-10) 0; }
+    .audit .grow { flex-basis: 100%; }
+  }
+  @media (max-width: 639px) {
+    .app-header { padding: var(--space-8) var(--space-12); }
+    .app-header .btn, .app-header .iconbtn { height: 40px; min-width: 40px; }
+    .header-actions { margin-left: auto; }
+    .kpis { flex-wrap: wrap; gap: var(--space-4) var(--space-10); white-space: normal; }
+    .prow-top { flex-wrap: wrap; row-gap: var(--space-2); }
+    .autonomy-label { display: none; }
+    .prow-right { margin-left: 0; }
+    .field-v { font-size: var(--fs-12); line-height: var(--lh-12); }
+    .agent { grid-template-columns: 60px 56px minmax(0, 1fr); }
+    .opt { min-height: 44px; padding: var(--space-8); }
+    .opt-desc { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .note, .defer-time { height: 36px; }
+    .btn-defer { height: 40px; padding: 0 var(--space-8); }
+    .defer-actions .btn { flex: 1; min-height: 40px; }
+    .modal { padding: var(--space-16); }
+    .modal-fields { grid-template-columns: 1fr; gap: var(--space-10); }
+    .modal-actions { flex-direction: column-reverse; }
+    .modal-actions .btn { width: 100%; height: 40px; }
+    .help-row { grid-template-columns: 80px minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="app-header">
+    <h1 class="brand">组合驾驶舱</h1>
+    <span class="header-date num" id="header-date">—</span>
+    <div class="kpis" aria-label="今日节奏">
+      <span class="kpi"><span class="kpi-k">决策窗</span><span class="kpi-v num" id="kpi-windows">—</span></span>
+      <span class="kpi"><span class="kpi-k">今日卡片</span><span class="kpi-v num" id="kpi-cards">—</span></span>
+      <span class="kpi"><span class="kpi-k">预算</span><span class="kpi-v" id="kpi-budget">—</span></span>
+      <span class="kpi"><span class="kpi-k">当前批</span><span class="kpi-v num" id="kpi-batch">—</span></span>
+    </div>
+    <span class="stamp" id="stamp">加载中…</span>
+    <div class="header-actions">
+      <button class="btn btn-ghost btn-sm" type="button" id="refresh-btn">刷新</button>
+      <button class="iconbtn" type="button" id="help-btn" aria-label="快捷键帮助">?</button>
+    </div>
+  </header>
+
+  <div class="banners" id="banners">
+    <div class="banner" id="today-banner" role="alert" hidden></div>
+    <div class="banner" id="doctor-banner" role="alert" hidden></div>
+    <div class="banner is-warn" id="warnings-banner" role="status" hidden></div>
+  </div>
+
+  <div class="app-main">
+    <section class="rail" aria-label="项目列表与详情">
+      <div class="rail-head">
+        <span class="eyebrow">项目 <span class="num" id="project-count">—</span></span>
+        <span class="rail-hint">选中行查看详情</span>
+      </div>
+      <div class="projects" id="projects" role="listbox" aria-label="项目列表"></div>
+    </section>
+    <section class="queue" aria-label="当前批决策">
+      <div class="batch-head" id="batch-head" tabindex="-1" hidden></div>
+      <div class="cards" id="cards" aria-label="决策队列"></div>
+    </section>
+  </div>
+
+  <footer class="audit" id="audit-bar" tabindex="-1" aria-label="今日审计">
+    <button class="audit-toggle" type="button" id="audit-toggle" aria-expanded="false">
+      <span id="audit-toggle-text">审计</span><span class="chev" aria-hidden="true">⌄</span>
+    </button>
+    <div class="audit-body" id="audit-body"></div>
+  </footer>
+</div>
+
+<div class="modal-layer" id="modal-layer" hidden>
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"></div>
+</div>
+
+<script>
+"use strict";
+(function () {
+  const token = document.querySelector('meta[name="csrf-token"]').content;
+  const byId = (id) => document.getElementById(id);
+  const statusZh = { active: "活跃", paused: "暂停", queued: "排队", archived: "归档", running: "运行中", idle: "空闲", blocked: "阻塞" };
+  const statusClass = { active: "", paused: "is-paused", queued: "is-queued", archived: "is-archived", running: "", idle: "is-idle", blocked: "is-blocked" };
+  const autonomyZh = { L0: "仅建议", L1: "逐项批准", L2: "授权", L3: "托管", L4: "目标" };
+  const priorityZh = { P0: "紧急", P1: "高", P2: "中", P3: "低" };
+  const impactZh = { low: "低", medium: "中", high: "高", critical: "严重" };
+  const reversibilityZh = { reversible: "可逆", costly: "代价高", irreversible: "不可逆" };
+  const riskZh = { R0: "只读", R1: "本地可逆", R2: "共享/外发", R3: "不可逆/生产" };
+  const severityMap = { high: { label: "高", cls: "is-high", rank: 0 }, medium: { label: "中", cls: "is-med", rank: 1 }, low: { label: "低", cls: "is-low", rank: 2 } };
+  const budgetZh = { ok: "正常", tight: "紧张", over: "超支" };
+  const budgetClass = { ok: "is-ok-text", tight: "is-warn-text", over: "is-danger-text" };
+  const evidenceTypeZh = { command: "命令", test: "测试", file: "文件", screenshot: "截图", metric: "指标", review: "评审", external: "外部", benchmark: "基准", doc: "文档" };
+
+  const state = {
+    today: null,
+    audit: null,
+    doctor: null,
+    todayError: null,
+    auditError: null,
+    doctorError: null,
+    postError: null,
+    lastRefresh: null,
+    selectedId: null,
+    detailCollapsed: false,
+    busyDecisionId: null,
+    busyOptionId: null,
+    busyAudit: false,
+    refreshing: false,
+    drafts: new Map(),
+    openDeferId: null,
+    modal: null,
+    auditExpanded: false
+  };
+
+  const mobileQuery = window.matchMedia("(max-width: 959px)");
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+  function append(parent, ...children) {
+    children.forEach((child) => {
+      if (child === null || child === undefined || child === false) return;
+      parent.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    });
+    return parent;
+  }
+  function dot(parent) {
+    parent.appendChild(el("span", "sep", "·"));
+  }
+  function pad(value) {
+    return String(value).padStart(2, "0");
+  }
+  function parseDate(value) {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  function fmtHM(date) {
+    return pad(date.getHours()) + ":" + pad(date.getMinutes());
+  }
+  function fmtHMS(date) {
+    return fmtHM(date) + ":" + pad(date.getSeconds());
+  }
+  function fmtMD(date) {
+    return pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  }
+  function fmtDateTime(date) {
+    return date.getFullYear() + "-" + fmtMD(date) + " " + fmtHM(date);
+  }
+  function duration(ms) {
+    const minutes = Math.max(1, Math.round(ms / 60000));
+    if (minutes < 60) return minutes + " 分钟";
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours < 24) return rest ? hours + " 小时 " + rest + " 分" : hours + " 小时";
+    const days = Math.floor(hours / 24);
+    const restHours = hours % 24;
+    return restHours ? days + " 天 " + restHours + " 小时" : days + " 天";
+  }
+  function relativeTime(date) {
+    const diff = Date.now() - date.getTime();
+    if (diff < 60000) return "刚刚";
+    if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
+    if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
+    return Math.floor(diff / 86400000) + " 天前";
+  }
+  function zh(map, value, fallback) {
+    return (value && map[value]) || fallback || "未知";
+  }
+  function windowZh(value) {
+    return value === "next" ? "下一窗口" : (value || "下一窗口");
+  }
+  function deadlineText(decision) {
+    const date = parseDate(decision.deadline);
+    if (!date) return "无截止";
+    const diff = date.getTime() - Date.now();
+    if (diff <= 0) return "已逾期 " + duration(-diff);
+    return "截止 " + fmtMD(date) + " " + fmtHM(date) + " · 剩余 " + duration(diff);
+  }
+  function reportedStamp(value) {
+    const date = parseDate(value);
+    return date ? "上报 " + fmtHM(date) : "上报 —";
+  }
+  function draftFor(id) {
+    if (!state.drafts.has(id)) {
+      state.drafts.set(id, { note: "", deferAt: defaultDeferValue(), deferOpen: false, error: null, evidenceOpen: false });
+    }
+    return state.drafts.get(id);
+  }
+  function defaultDeferValue() {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(9, 0, 0, 0);
+    return tomorrow.getFullYear() + "-" + pad(tomorrow.getMonth() + 1) + "-" + pad(tomorrow.getDate()) + "T" + pad(tomorrow.getHours()) + ":" + pad(tomorrow.getMinutes());
+  }
+  function selectedProject() {
+    if (!state.today) return null;
+    return (state.today.projects || []).find((project) => project.id === state.selectedId) || null;
+  }
+  function decisionsNow() {
+    return (state.today && state.today.next_batch && state.today.next_batch.decisions) || [];
+  }
+  function projectRowNode(id) {
+    return Array.from(document.querySelectorAll(".prow[data-project-id]")).find((row) => row.dataset.projectId === id) || null;
+  }
+  function cardNode(id) {
+    return Array.from(document.querySelectorAll(".card[data-decision-id]")).find((card) => card.dataset.decisionId === id) || null;
+  }
+  function withinCard(id, selector) {
+    const card = cardNode(id);
+    return card ? card.querySelector(selector) : null;
+  }
+  function isEditable(target) {
+    if (!target || !target.tagName) return false;
+    const tag = target.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable === true;
+  }
+  function statusNode(value, kind) {
+    const map = kind === "agent" ? { running: "运行中", idle: "空闲", blocked: "阻塞" } : { active: "活跃", paused: "暂停", queued: "排队", archived: "归档" };
+    const node = el("span", "status " + (statusClass[value] || "is-idle"));
+    node.appendChild(el("i", "dot"));
+    node.appendChild(document.createTextNode((value && map[value]) || value || "未知"));
+    return node;
+  }
+  function autonomyNode(value) {
+    const node = el("span", "autonomy");
+    node.appendChild(el("span", "autonomy-level", value || "—"));
+    if (value && autonomyZh[value]) {
+      node.appendChild(document.createTextNode(" "));
+      node.appendChild(el("span", "autonomy-label", autonomyZh[value]));
+    }
+    return node;
+  }
+  function priorityNode(value) {
+    const cls = value === "P0" ? " is-p0" : (value === "P2" || value === "P3") ? " is-p2" : "";
+    return el("span", "prio" + cls, value ? value + " " + zh(priorityZh, value, "") : "—");
+  }
+  function riskNode(risk) {
+    if (!risk) return null;
+    const severity = severityMap[risk.severity];
+    const node = el("span", "prow-risk " + (severity ? severity.cls : ""));
+    const label = severity ? severity.label : "未知";
+    node.textContent = label === "未知" ? "风险" : label + "风险";
+    return node;
+  }
+  function maxRisk(risks) {
+    if (!Array.isArray(risks) || !risks.length) return null;
+    return risks.slice().sort((a, b) => {
+      const ra = severityMap[a.severity] ? severityMap[a.severity].rank : 9;
+      const rb = severityMap[b.severity] ? severityMap[b.severity].rank : 9;
+      return ra - rb;
+    })[0];
+  }
+
+  // ---- errors -------------------------------------------------------------
+  function diagnosticZh(text) {
+    const value = String(text || "");
+    let match = value.match(/^decision (D-[^:]+): overdue since (.+)$/);
+    if (match) return "决策 " + match[1] + "：已逾期（" + match[2] + "）";
+    match = value.match(/^project ([^:]+): active project is missing state\.summary.*$/);
+    if (match) return "项目 " + match[1] + "：缺少状态摘要（请运行 cs report）";
+    if (value.includes("today's audit window")) return "今日审计窗已过；请关闭审计";
+    if (value.includes("demo data is present")) return "当前有演示数据；正式使用前请运行 cs demo reset";
+    if (value.includes("focus active until")) return "专注模式持续到 " + value.split("focus active until ").pop();
+    if (value.includes("cannot activate project")) return "无法激活项目：活跃项目已达上限，请先暂停或归档一个";
+    if (value.includes("cannot activate L1 project")) return "无法激活逐项批准项目：已有其他活跃项目处于逐项批准";
+    match = value.match(/^batch ([^:]+): contains (\d+) projects.*$/);
+    if (match) return "批次 " + match[1] + "：包含 " + match[2] + " 个项目；每批只能有一个项目";
+    match = value.match(/^batch ([^:]+): contains (\d+) cards.*$/);
+    if (match) return "批次 " + match[1] + "：包含 " + match[2] + " 张卡；超过上限";
+    match = value.match(/^decision (D-[^:]+): (.*)$/);
+    if (match) {
+      const detail = match[2];
+      if (detail.includes("requires_human")) return "决策 " + match[1] + "：不可逆/生产决策必须人工确认";
+      if (detail.includes("evidence")) return "决策 " + match[1] + "：证据不完整";
+      if (detail.includes("deadline")) return "决策 " + match[1] + "：缺少截止时间";
+      if (detail.includes("option")) return "决策 " + match[1] + "：选项配置不合法";
+      if (detail.includes("rationale")) return "决策 " + match[1] + "：缺少推荐理由";
+      if (detail.includes("confidence")) return "决策 " + match[1] + "：置信度不在 0–100";
+      if (detail.includes("execute_at")) return "决策 " + match[1] + "：默认动作时间不合法";
+      return "决策 " + match[1] + "：数据校验未通过";
+    }
+    return "数据校验提示：请查看服务端日志";
+  }
+  function errorZh(error) {
+    const value = String((error && error.message) || error || "");
+    const status = error && error.status;
+    if (status === 403) return "页面令牌失效：请刷新页面后重试；本次没有记录任何决定。";
+    if (status === 404) return "该决策已不在当前批，已刷新。";
+    if (status === 409 || value.includes("already closed")) return "今日审计已关闭";
+    if (value.includes("R3 requires explicit confirmation")) return "不可逆/生产决策需要二次确认";
+    if (value.includes("database not found")) return "数据库尚未初始化，请先运行 cs init";
+    if (value.includes("Failed to fetch") || value.includes("NetworkError") || value.includes("Load failed")) return "网络请求失败（无法连接本地服务）";
+    if (value.includes("请求超时")) return "请求超时（10 秒），已保留上次数据";
+    if (value.includes("invalid or missing CSRF token")) return "页面令牌失效：请刷新页面后重试；本次没有记录任何决定。";
+    if (value.includes("decision not found")) return "该决策已不在当前批，已刷新。";
+    if (value.includes("audit already closed")) return "今日审计已关闭";
+    const match = value.match(/^HTTP (\d+)$/);
+    if (match) return "网络请求失败（状态码 " + match[1] + "）";
+    return value || "操作失败，请稍后重试（详情见服务端日志）";
+  }
+
+  // ---- transport ----------------------------------------------------------
+  async function request(path, options, allowOkFalse) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    const headers = Object.assign({ Accept: "application/json" }, (options && options.headers) || {});
+    try {
+      const response = await fetch(path, Object.assign({}, options, { headers: headers, signal: controller.signal, cache: "no-store" }));
+      const data = await response.json().catch(() => null);
+      if (!response.ok || (data && data.ok === false && !allowOkFalse)) {
+        const error = new Error((data && data.error) || ("HTTP " + response.status));
+        error.status = response.status;
+        throw error;
+      }
+      if (!data) {
+        const error = new Error("网络请求失败（状态码 " + response.status + "）");
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    } catch (error) {
+      if (error && error.name === "AbortError") {
+        const timeout = new Error("请求超时");
+        timeout.status = 0;
+        throw timeout;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function getJSON(path) {
+    return request(path, { method: "GET" }, false);
+  }
+  function getDoctor() {
+    return request("/api/doctor", { method: "GET" }, true);
+  }
+  function postJSON(path, payload) {
+    return request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+      body: JSON.stringify(payload)
+    }, false);
+  }
+
+  function doctorBlocked() {
+    if (state.doctorError || !state.doctor) return false;
+    const errors = Array.isArray(state.doctor.errors) ? state.doctor.errors : [];
+    return state.doctor.ok === false || errors.length > 0;
+  }
+  function anyBusy() {
+    return !!state.busyDecisionId || state.busyAudit || state.refreshing;
+  }
+
+  // ---- header / banners ---------------------------------------------------
+  function updateStamp() {
+    const stamp = byId("stamp");
+    if (!state.lastRefresh) {
+      stamp.textContent = state.todayError ? "未能加载" : "加载中…";
+      stamp.classList.remove("is-warn");
+      return;
+    }
+    const stale = Date.now() - state.lastRefresh.getTime() > 60000;
+    stamp.textContent = "最后刷新 " + fmtHMS(state.lastRefresh) + (stale ? " · 数据可能已过期" : "");
+    stamp.classList.toggle("is-warn", stale);
+  }
+  function renderHeader() {
+    const today = state.today;
+    const attention = (today && today.attention) || {};
+    const config = (today && today.config) || {};
+    const planned = config.decision_windows || attention.windows_planned || 0;
+    const budget = attention.budget_status || (state.audit && state.audit.attention && state.audit.attention.budget_status) || "ok";
+    byId("header-date").textContent = (today && today.date) || (state.audit && state.audit.date) || "—";
+    byId("kpi-windows").textContent = (attention.windows_used || 0) + "/" + planned;
+    byId("kpi-cards").textContent = String(attention.cards_used || 0);
+    const budgetNode = byId("kpi-budget");
+    budgetNode.textContent = zh(budgetZh, budget, "正常");
+    budgetNode.className = "kpi-v " + (budgetClass[budget] || "is-ok-text");
+    const cards = ((today && today.next_batch && today.next_batch.decisions) || []).length;
+    byId("kpi-batch").textContent = cards ? cards + " 张" : "—";
+    byId("refresh-btn").disabled = !!state.busyDecisionId || state.busyAudit;
+    updateStamp();
+  }
+  function bannerBase(node, tone) {
+    clear(node);
+    node.hidden = false;
+    node.className = "banner" + (tone === "warn" ? " is-warn" : "");
+    const body = el("div", "banner-body");
+    node.appendChild(body);
+    return body;
+  }
+  function bannerRetry(node, label) {
+    const button = el("button", "btn btn-ghost btn-sm", label || "重试");
+    button.type = "button";
+    button.addEventListener("click", () => refreshAll());
+    node.appendChild(button);
+    return button;
+  }
+  function renderBanners() {
+    const todayBanner = byId("today-banner");
+    const doctorBanner = byId("doctor-banner");
+    const warningsBanner = byId("warnings-banner");
+    todayBanner.hidden = true;
+    doctorBanner.hidden = true;
+    warningsBanner.hidden = true;
+
+    if (state.postError) {
+      const body = bannerBase(todayBanner, "error");
+      append(body, el("span", "banner-title", "接口错误："), el("span", "", errorZh(state.postError)));
+      bannerRetry(todayBanner);
+    } else if (state.todayError) {
+      const body = bannerBase(todayBanner, "error");
+      if (state.today) {
+        const stamp = state.lastRefresh ? "（保留上次数据，最后更新 " + fmtHMS(state.lastRefresh) + "）" : "";
+        append(body, el("span", "banner-title", "接口错误："), el("span", "", errorZh(state.todayError) + stamp));
+      } else {
+        append(body, el("span", "banner-title", "无法加载数据。"), el("span", "", "检查 cs serve 是否运行，然后重试。"));
+      }
+      bannerRetry(todayBanner);
+    }
+
+    if (state.doctorError) {
+      const body = bannerBase(doctorBanner, "warn");
+      append(body, el("span", "banner-title", "校验状态未知；"), el("span", "", "仍可浏览，提交由服务端校验。"));
+      bannerRetry(doctorBanner);
+    } else if (doctorBlocked()) {
+      const body = bannerBase(doctorBanner, "error");
+      append(body, el("span", "banner-title", "数据校验错误：拍板与关闭审计已禁用。"), el("span", "", "修复后点刷新重试。"));
+      const errors = (state.doctor && Array.isArray(state.doctor.errors)) ? state.doctor.errors : [];
+      if (errors.length) {
+        const list = el("ul", "banner-list");
+        errors.forEach((item) => list.appendChild(el("li", "", diagnosticZh(item))));
+        body.appendChild(list);
+      }
+      bannerRetry(doctorBanner, "刷新");
+    }
+
+    const warnings = (state.today && Array.isArray(state.today.warnings)) ? state.today.warnings : [];
+    if (warnings.length) {
+      const body = bannerBase(warningsBanner, "warn");
+      append(body, el("span", "banner-title", "提示："), el("span", "", warnings.map(diagnosticZh).join(" · ")));
+    }
+  }
+
+  // ---- projects -----------------------------------------------------------
+  function ensureSelection(projects) {
+    const ids = new Set(projects.map((project) => project.id));
+    if (state.selectedId && ids.has(state.selectedId)) return;
+    const batchIds = (state.today && state.today.next_batch && state.today.next_batch.project_ids) || [];
+    state.selectedId = batchIds.find((id) => ids.has(id)) || (projects[0] && projects[0].id) || null;
+  }
+  function selectProject(id, options) {
+    if (!id) return;
+    const opts = options || {};
+    state.selectedId = id;
+    if (opts.expand) state.detailCollapsed = false;
+    renderProjects();
+    if (opts.focusDetail) {
+      focusDetailTitle();
+    } else if (opts.focusRow !== false) {
+      focusProjectRow(id);
+    }
+  }
+  function focusProjectRow(id) {
+    const row = projectRowNode(id);
+    if (!row) return;
+    row.focus();
+    row.scrollIntoView({ block: "nearest" });
+  }
+  function focusDetailTitle() {
+    const title = document.querySelector(".detail-name");
+    if (!title) return;
+    title.focus();
+    title.scrollIntoView({ block: "nearest" });
+  }
+  function renderProjects() {
+    const list = byId("projects");
+    document.querySelectorAll(".detail").forEach((node) => node.remove());
+    clear(list);
+    list.setAttribute("aria-busy", state.today ? "false" : "true");
+    const today = state.today;
+    if (!today) {
+      byId("project-count").textContent = "—";
+      if (state.todayError) {
+        const fatal = el("div", "fatal");
+        append(fatal, el("div", "quiet-title", "无法加载数据"));
+        append(fatal, el("div", "quiet-text", "检查 cs serve 是否运行，然后重试。"));
+        const retry = el("button", "btn btn-tonal btn-sm", "重试");
+        retry.type = "button";
+        retry.addEventListener("click", () => refreshAll());
+        fatal.appendChild(retry);
+        list.appendChild(fatal);
+        return;
+      }
+      for (let index = 0; index < 3; index += 1) list.appendChild(skeletonRow());
+      return;
+    }
+    const projects = Array.isArray(today.projects) ? today.projects : [];
+    byId("project-count").textContent = String(projects.length);
+    if (!projects.length) {
+      const empty = el("div", "empty-note");
+      append(empty, el("div", "quiet-title", "还没有项目。"));
+      const text = el("div", "quiet-text");
+      append(text, "运行 ", code("/portfolio new"), " 或 ", code("cs project add"), " 创建第一个项目；项目上报后这里会出现状态和决策。");
+      empty.appendChild(text);
+      list.appendChild(empty);
+      return;
+    }
+    ensureSelection(projects);
+    projects.forEach((project) => list.appendChild(projectRow(project)));
+    const project = selectedProject();
+    const detail = project ? buildDetail(project) : null;
+    if (!detail) return;
+    if (mobileQuery.matches) {
+      const selected = projectRowNode(project.id);
+      if (selected) selected.insertAdjacentElement("afterend", detail);
+      else list.appendChild(detail);
+    } else {
+      list.parentElement.appendChild(detail);
+    }
+  }
+  function code(text) {
+    return el("code", "", text);
+  }
+  function skeletonRow() {
+    const row = el("div", "prow is-skeleton");
+    row.setAttribute("aria-hidden", "true");
+    row.appendChild(el("div", "skeleton-line"));
+    row.appendChild(el("div", "skeleton-line"));
+    row.appendChild(el("div", "skeleton-line"));
+    return row;
+  }
+  function projectRow(project) {
+    const selected = project.id === state.selectedId;
+    const row = el("div", "prow" + (selected ? " is-selected" : ""));
+    row.dataset.projectId = project.id;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", selected ? "true" : "false");
+    row.tabIndex = selected ? 0 : -1;
+
+    const top = el("span", "prow-top");
+    const name = el("span", "prow-name", project.name || project.id || "未命名项目");
+    if (project.name) name.title = project.name;
+    append(top, name, statusNode(project.status, "project"), autonomyNode(project.autonomy));
+
+    const right = el("span", "prow-right");
+    const running = typeof project.agents_running === "number" ? project.agents_running : (Array.isArray(project.agents) ? project.agents.filter((agent) => agent.status === "running").length : 0);
+    const open = typeof project.open_decisions === "number" ? project.open_decisions : 0;
+    const metrics = el("span", "prow-metrics");
+    append(metrics,
+      el("span", (running > 0 ? "on num" : "num"), "运行 " + running),
+      el("span", "sep", "·"),
+      el("span", (open > 0 ? "pending num" : "num"), "待决 " + open)
+    );
+    right.appendChild(metrics);
+    const risk = riskNode(maxRisk(project.risks));
+    if (risk) right.appendChild(risk);
+    top.appendChild(right);
+    row.appendChild(top);
+
+    const goal = el("span", "prow-line");
+    append(goal, el("span", "prow-k", "目标"), el("span", "prow-v" + (project.goal ? "" : " is-missing"), project.goal || "未设置目标"));
+    row.appendChild(goal);
+
+    const work = el("span", "prow-line");
+    append(work, el("span", "prow-k", "在做"), el("span", "prow-v" + (project.current_work ? "" : " is-missing"), project.current_work || "尚未上报当前工作"), el("span", "stamp num", reportedStamp(project.reported_at)));
+    row.appendChild(work);
+
+    row.addEventListener("click", () => selectProject(project.id, { expand: true }));
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectProject(project.id, { expand: true, focusDetail: event.key === "Enter" });
+      }
+    });
+    return row;
+  }
+
+  function buildDetail(project) {
+    const detail = el("section", "detail");
+    detail.setAttribute("aria-label", "项目详情：" + (project.name || project.id));
+    if (state.detailCollapsed) {
+      const collapsed = el("div", "detail-collapsed");
+      append(collapsed, el("span", "", "详情已收起 · Enter 或点击项目展开"));
+      const expand = el("button", "link", "展开");
+      expand.type = "button";
+      expand.addEventListener("click", () => {
+        state.detailCollapsed = false;
+        renderProjects();
+        focusDetailTitle();
+      });
+      collapsed.appendChild(expand);
+      detail.appendChild(collapsed);
+      return detail;
+    }
+
+    const head = el("div", "detail-head");
+    const title = el("h2", "detail-name", project.name || project.id || "未命名项目");
+    title.tabIndex = -1;
+    append(head, title, statusNode(project.status, "project"), autonomyNode(project.autonomy));
+    const collapse = el("button", "btn btn-ghost btn-xs", "收起 ×");
+    collapse.type = "button";
+    collapse.addEventListener("click", collapseDetail);
+    head.appendChild(collapse);
+    detail.appendChild(head);
+
+    detail.appendChild(fieldBlock("目标", fieldValue(project.goal, "未设置目标")));
+    detail.appendChild(fieldBlock("当前工作", fieldValue(project.current_work, "尚未上报当前工作")));
+
+    const agents = Array.isArray(project.agents) ? project.agents : [];
+    const running = typeof project.agents_running === "number" ? project.agents_running : agents.filter((agent) => agent.status === "running").length;
+    const agentsField = el("div", "field");
+    const agentsHead = el("div", "field-k-row");
+    append(agentsHead, el("div", "field-k", "智能体"), el("div", "field-meta num", "运行 " + running + " / 总 " + agents.length));
+    agentsField.appendChild(agentsHead);
+    if (!agents.length) {
+      const missing = project.reported_at ? "没有上报运行中的智能体" : "尚未上报项目状态";
+      agentsField.appendChild(el("div", "field-v is-missing", missing));
+    } else {
+      const list = el("ul", "agents");
+      agents.forEach((agent) => {
+        const row = el("li", "agent");
+        append(row, statusNode(agent.status, "agent"), el("span", "agent-role", agent.role || "—"), el("span", "agent-task", agent.task || "—"));
+        list.appendChild(row);
+      });
+      agentsField.appendChild(list);
+    }
+    detail.appendChild(agentsField);
+
+    const risks = Array.isArray(project.risks) ? project.risks.slice().sort((a, b) => {
+      const ra = severityMap[a.severity] ? severityMap[a.severity].rank : 9;
+      const rb = severityMap[b.severity] ? severityMap[b.severity].rank : 9;
+      return ra - rb;
+    }) : [];
+    const risksField = el("div", "field");
+    const risksHead = el("div", "field-k-row");
+    append(risksHead, el("div", "field-k", "风险"), el("div", "field-meta num", String(risks.length)));
+    risksField.appendChild(risksHead);
+    if (!risks.length) {
+      risksField.appendChild(el("div", "field-v is-missing", "无已知风险"));
+    } else {
+      const list = el("ul", "risks");
+      risks.forEach((risk) => {
+        const row = el("li", "risk-row");
+        const severity = severityMap[risk.severity];
+        const sev = el("span", "risk-sev " + (severity ? severity.cls : "is-low"), severity ? severity.label : "未知");
+        const body = el("span", "risk-desc");
+        append(body, risk.description || risk.id || "未命名风险", el("span", "risk-mit", risk.mitigation ? " — 缓解：" + risk.mitigation : " — 未提供缓解"));
+        append(row, sev, body);
+        list.appendChild(row);
+      });
+      risksField.appendChild(list);
+    }
+    detail.appendChild(risksField);
+
+    const decisionsField = el("div", "field");
+    decisionsField.appendChild(fieldHead("待决策"));
+    const decisionValue = el("div", "field-v");
+    const total = typeof project.open_decisions === "number" ? project.open_decisions : 0;
+    const batchDecisions = decisionsNow().filter((decision) => decision.project_id === project.id);
+    append(decisionValue, el("span", "num", total + " 张"));
+    if (batchDecisions.length) {
+      append(decisionValue, el("span", "muted", "（当前批 " + batchDecisions.length + " 张）"));
+      const locate = el("button", "link", "定位当前批卡片 →");
+      locate.type = "button";
+      locate.addEventListener("click", () => focusDecisionCard(batchDecisions[0].id));
+      append(decisionValue, document.createTextNode(" "), locate);
+    } else if (total > 0) {
+      append(decisionValue, el("span", "muted", "（不在当前批）"));
+    }
+    decisionsField.appendChild(decisionValue);
+    detail.appendChild(decisionsField);
+
+    if (project.next_human_action) {
+      detail.appendChild(fieldBlock("下一个需要你的事", el("div", "field-v is-strong", project.next_human_action)));
+    }
+
+    const reported = parseDate(project.reported_at);
+    const foot = el("div", "detail-foot");
+    if (!reported) {
+      foot.textContent = "上报于 —";
+    } else {
+      const stale = Date.now() - reported.getTime() > 86400000;
+      foot.textContent = "上报于 " + fmtDateTime(reported) + "（" + relativeTime(reported) + "）" + (stale ? " · 可能已过期" : "");
+      foot.classList.toggle("is-warn", stale);
+    }
+    detail.appendChild(foot);
+    return detail;
+  }
+  function fieldHead(label) {
+    const row = el("div", "field-k-row");
+    row.appendChild(el("div", "field-k", label));
+    return row;
+  }
+  function fieldValue(value, missing) {
+    return el("div", "field-v" + (value ? "" : " is-missing"), value || missing);
+  }
+  function fieldBlock(label, valueNode) {
+    const field = el("div", "field");
+    field.appendChild(fieldHead(label));
+    field.appendChild(valueNode);
+    return field;
+  }
+  function collapseDetail() {
+    state.detailCollapsed = true;
+    renderProjects();
+    focusProjectRow(state.selectedId);
+  }
+
+  // ---- queue --------------------------------------------------------------
+  function renderQueue() {
+    const head = byId("batch-head");
+    const cards = byId("cards");
+    clear(head);
+    clear(cards);
+    head.hidden = true;
+    cards.setAttribute("aria-busy", state.today ? "false" : "true");
+
+    if (!state.today) {
+      if (state.todayError) {
+        const empty = el("div", "queue-empty");
+        append(empty, el("div", "quiet-title", "无法加载数据"));
+        append(empty, el("div", "quiet-text", "检查 cs serve 是否运行，然后重试。"));
+        cards.appendChild(empty);
+        return;
+      }
+      cards.appendChild(skeletonCard());
+      cards.appendChild(skeletonCard());
+      return;
+    }
+
+    const batch = state.today.next_batch;
+    const decisions = (batch && Array.isArray(batch.decisions)) ? batch.decisions : [];
+    if (!batch || !decisions.length) {
+      const empty = el("div", "queue-empty");
+      append(empty, el("div", "quiet-title", "当前没有需要你处理的事"));
+      append(empty, el("div", "quiet-text", "项目状态仍在左侧；新的决策卡上报后会出现。"));
+      cards.appendChild(empty);
+      return;
+    }
+
+    head.hidden = false;
+    append(head,
+      el("span", "eyebrow", "当前批"),
+      el("span", "batch-id", batch.id || "预览批次"),
+      el("span", "sep", "·"),
+      el("span", "", windowZh(batch.window)),
+      el("span", "sep", "·"),
+      el("span", "mono", (batch.project_ids || []).join(", ") || "—"),
+      el("span", "sep", "·"),
+      el("span", "", decisions.length + " 张卡"),
+      el("span", "grow"),
+      el("span", "", "一次处理一张")
+    );
+    if (decisions.length > 3) {
+      append(head, el("span", "sep", "·"), el("span", "is-warn-text", "超出预期上限"));
+    }
+    decisions.forEach((decision) => cards.appendChild(decisionCard(decision)));
+  }
+  function skeletonCard() {
+    const card = el("article", "card is-skeleton");
+    card.setAttribute("aria-hidden", "true");
+    const info = el("div", "card-info");
+    for (let index = 0; index < 4; index += 1) info.appendChild(el("div", "skeleton-line"));
+    card.appendChild(info);
+    card.appendChild(el("div", "card-action"));
+    return card;
+  }
+  function factRow(label, labelClass, valueNode) {
+    const fact = el("div", "fact");
+    fact.appendChild(el("span", "fact-k " + (labelClass || ""), label));
+    fact.appendChild(valueNode);
+    return fact;
+  }
+  function optionLabel(options, optionId) {
+    const option = (options || []).find((item) => item.id === optionId);
+    return option ? (option.label || option.id) : null;
+  }
+  function decisionCard(decision) {
+    const draft = draftFor(decision.id);
+    const busy = state.busyDecisionId === decision.id;
+    const blocked = doctorBlocked();
+    const options = Array.isArray(decision.options) ? decision.options : [];
+    const recommendation = decision.recommendation || {};
+    const recOption = options.find((option) => option.id === recommendation.option_id) || null;
+    const card = el("article", "card");
+    card.dataset.decisionId = decision.id;
+    card.tabIndex = -1;
+    card.setAttribute("aria-label", "决策 " + decision.id);
+    if (busy) card.setAttribute("aria-busy", "true");
+
+    const info = el("div", "card-info");
+    const meta = el("div", "card-meta");
+    meta.appendChild(priorityNode(decision.priority));
+    dot(meta);
+    if (decision.risk_class === "R3") {
+      meta.appendChild(el("span", "r3-chip", "R3 不可逆/生产"));
+    } else {
+      meta.appendChild(el("span", "risk-tag", (decision.risk_class || "—") + " " + zh(riskZh, decision.risk_class, "")));
+    }
+    dot(meta);
+    meta.appendChild(el("span", "mono", decision.id || "—"));
+    dot(meta);
+    const projectLink = el("button", "link mono", decision.project_id || "—");
+    projectLink.type = "button";
+    projectLink.addEventListener("click", () => selectProject(decision.project_id, { expand: true, focusDetail: true }));
+    meta.appendChild(projectLink);
+    const display = decision.display || {};
+    const toDecide = display.time_to_decide_minutes;
+    meta.appendChild(el("span", "card-deadline num", deadlineText(decision) + (toDecide === undefined || toDecide === null ? "" : " · 预计 " + toDecide + " 分钟")));
+    info.appendChild(meta);
+
+    info.appendChild(el("h3", "card-title", decision.title || "未命名决策"));
+    if (decision.question) {
+      info.appendChild(el("p", "card-question", decision.question));
+    }
+    if (display.context) {
+      info.appendChild(el("p", "card-context", "背景：" + display.context));
+    }
+
+    const recValue = el("span", "fact-v is-clamp-2");
+    if (recOption) {
+      recValue.appendChild(el("b", "", recOption.label || recOption.id));
+      if (recommendation.confidence !== undefined && recommendation.confidence !== null) {
+        recValue.appendChild(el("span", "tiny num", " " + recommendation.confidence + "%"));
+      }
+      if (recommendation.rationale) {
+        recValue.appendChild(el("span", "tiny", " — " + recommendation.rationale));
+      }
+    } else if (recommendation.option_id) {
+      recValue.appendChild(el("span", "tiny", "推荐项不可用"));
+    } else {
+      recValue.appendChild(el("span", "tiny", "无推荐"));
+    }
+    info.appendChild(factRow("推荐", "is-ok", recValue));
+
+    const fallback = decision.default_action || {};
+    const defaultValue = el("span", "fact-v");
+    const fallbackLabel = optionLabel(options, fallback.option_id);
+    if (fallback.option_id) {
+      defaultValue.appendChild(el("b", "", fallbackLabel || fallback.option_id));
+      const executeAt = parseDate(fallback.execute_at);
+      if (executeAt) {
+        defaultValue.appendChild(el("span", "num", " @ " + fmtMD(executeAt) + " " + fmtHM(executeAt)));
+      }
+      defaultValue.appendChild(el("span", "tiny", fallback.requires_human === true ? " · 需人工确认" : " · 非人工"));
+      defaultValue.appendChild(el("span", "tiny", " · 不会自动执行"));
+      if (executeAt && executeAt.getTime() < Date.now()) {
+        defaultValue.appendChild(el("span", "tiny is-warn-text", " · 默认时间已过，仍需你处理"));
+      }
+    } else {
+      defaultValue.appendChild(el("span", "tiny", "无默认动作"));
+    }
+    info.appendChild(factRow("默认", "is-warn", defaultValue));
+
+    const evidence = Array.isArray(decision.evidence) ? decision.evidence : [];
+    const verified = evidence.filter((item) => item.verified === true).length;
+    const evidenceValue = el("span", "evidence");
+    if (!evidence.length) {
+      evidenceValue.appendChild(el("span", "", "0 条"));
+    } else {
+      evidenceValue.appendChild(el("span", "is-ok-text strong num", verified + "/" + evidence.length + " 已验证"));
+      const shown = draft.evidenceOpen ? evidence : evidence.slice(0, 2);
+      shown.forEach((item) => {
+        const entry = el("span", "ev-item");
+        entry.appendChild(el("span", item.verified ? "ev-ok" : "ev-bad", item.verified ? "✓ " : "✗ "));
+        entry.appendChild(document.createTextNode(item.summary || item.ref || "—"));
+        if (item.ref) entry.title = item.ref;
+        evidenceValue.appendChild(entry);
+      });
+      if (evidence.length > 2) {
+        const more = el("button", "link", draft.evidenceOpen ? "收起证据" : "还有 " + (evidence.length - 2) + " 条");
+        more.type = "button";
+        more.addEventListener("click", () => {
+          draft.evidenceOpen = !draft.evidenceOpen;
+          renderQueue();
+        });
+        evidenceValue.appendChild(more);
+      }
+    }
+    info.appendChild(factRow("证据", "", evidenceValue));
+
+    const impact = el("span", "fact-v");
+    impact.appendChild(el("span", "tiny", "影响 " + zh(impactZh, decision.impact) + " · 可逆 " + zh(reversibilityZh, decision.reversibility)));
+    if (decision.delay_impact) {
+      impact.appendChild(el("span", "tiny", " · 延期影响：" + decision.delay_impact));
+    }
+    info.appendChild(factRow("影响", "", impact));
+    card.appendChild(info);
+
+    const action = el("div", "card-action");
+    const actionLabel = el("div", "action-label");
+    append(actionLabel, el("span", "", "选择"), el("span", "", "点击即记录"));
+    action.appendChild(actionLabel);
+
+    if (!options.length) {
+      action.appendChild(el("p", "action-help", "没有可选项；请刷新后重试。"));
+    }
+    options.forEach((option) => {
+      const recommended = recOption && option.id === recOption.id;
+      const optionButton = el("button", "opt" + (recommended ? " is-rec" : ""));
+      optionButton.type = "button";
+      optionButton.dataset.optionId = option.id;
+      optionButton.disabled = busy || blocked;
+      const row = el("span", "opt-row");
+      const labelText = busy && state.busyOptionId === option.id ? "提交中…" : (option.label || option.id);
+      row.appendChild(el("span", "opt-label", labelText));
+      if (recommended) row.appendChild(el("span", "opt-tag", "推荐"));
+      row.appendChild(el("span", "opt-arrow", "›"));
+      optionButton.appendChild(row);
+      const description = [option.description, option.tradeoffs].filter(Boolean).join(" · ");
+      if (description) optionButton.appendChild(el("span", "opt-desc", description));
+      optionButton.addEventListener("click", () => chooseOption(decision, option));
+      action.appendChild(optionButton);
+    });
+
+    const note = el("input", "note");
+    note.type = "text";
+    note.value = draft.note || "";
+    note.placeholder = "备注（随决策/延后记录，可选）";
+    note.setAttribute("aria-label", "决策 " + decision.id + " 备注");
+    note.disabled = busy;
+    note.addEventListener("input", () => {
+      draft.note = note.value;
+      if (draft.error && !draft.deferOpen) draft.error = null;
+    });
+    action.appendChild(note);
+
+    if (draft.deferOpen) {
+      const editor = el("div", "defer-editor");
+      const editorLabel = el("div", "action-label");
+      append(editorLabel, el("span", "", "延后处理到"), el("span", "", "不会记录为批准/拒绝"));
+      editor.appendChild(editorLabel);
+      const time = el("input", "defer-time");
+      time.type = "datetime-local";
+      time.value = draft.deferAt;
+      time.setAttribute("aria-label", "延后时间");
+      time.disabled = busy;
+      time.addEventListener("input", () => {
+        draft.deferAt = time.value;
+        if (draft.error) draft.error = null;
+      });
+      editor.appendChild(time);
+      append(editor, el("p", "action-help", "只把这张卡推迟到指定时间，不会记录为批准或拒绝。"));
+      if (draft.error) editor.appendChild(el("p", "action-help is-error", draft.error));
+      const buttons = el("div", "defer-actions");
+      const confirm = el("button", "btn btn-primary defer-confirm", busy ? "提交中…" : "确认延后");
+      confirm.type = "button";
+      confirm.disabled = busy || blocked;
+      confirm.addEventListener("click", () => submitDefer(decision));
+      const cancel = el("button", "btn btn-ghost", "取消延后");
+      cancel.type = "button";
+      cancel.disabled = busy;
+      cancel.addEventListener("click", () => {
+        draft.deferOpen = false;
+        draft.error = null;
+        if (state.openDeferId === decision.id) state.openDeferId = null;
+        renderQueue();
+        const trigger = withinCard(decision.id, ".btn-defer");
+        if (trigger) trigger.focus();
+      });
+      append(buttons, cancel, confirm);
+      editor.appendChild(buttons);
+      action.appendChild(editor);
+    } else {
+      const defer = el("button", "btn btn-ghost btn-defer", "延后处理…");
+      defer.type = "button";
+      defer.disabled = busy || blocked;
+      defer.addEventListener("click", () => {
+        state.drafts.forEach((item) => { item.deferOpen = false; });
+        draft.deferOpen = true;
+        draft.error = null;
+        state.openDeferId = decision.id;
+        renderQueue();
+        const time = withinCard(decision.id, ".defer-time");
+        if (time) time.focus();
+      });
+      action.appendChild(defer);
+      if (draft.error) action.appendChild(el("p", "action-help is-error", draft.error));
+    }
+    const help = el("p", "action-help", decision.risk_class === "R3" ? "R3 选择后需二次确认；不会自动执行默认动作。" : "点击选项即记录；不会自动执行默认动作。");
+    action.appendChild(help);
+    card.appendChild(action);
+    return card;
+  }
+  function nextCardId(id) {
+    const decisions = decisionsNow();
+    const index = decisions.findIndex((decision) => decision.id === id);
+    if (index === -1) return null;
+    const next = decisions[index + 1] || decisions[index - 1];
+    return next ? next.id : null;
+  }
+  function focusDecisionCard(id) {
+    if (!id) {
+      const emptyTitle = document.querySelector(".queue-empty .quiet-title");
+      const head = emptyTitle || byId("batch-head");
+      if (head) {
+        head.tabIndex = -1;
+        head.focus();
+      }
+      return;
+    }
+    const card = cardNode(id);
+    if (!card) {
+      focusDecisionCard(null);
+      return;
+    }
+    card.focus();
+    card.scrollIntoView({ block: "nearest" });
+  }
+  function focusOption(decisionId, optionId) {
+    const button = Array.from((cardNode(decisionId) || document).querySelectorAll("[data-option-id]")).find((node) => node.dataset.optionId === optionId);
+    if (button) button.focus();
+  }
+
+  // ---- actions ------------------------------------------------------------
+  async function chooseOption(decision, option) {
+    if (state.busyDecisionId || state.busyAudit || doctorBlocked()) return;
+    if (decision.risk_class === "R3") {
+      openR3Modal(decision, option);
+      return;
+    }
+    const nextId = nextCardId(decision.id);
+    const result = await submitDecide(decision, option, false);
+    if (result.ok) focusDecisionCard(nextId);
+    else focusOption(decision.id, option.id);
+  }
+  async function submitDecide(decision, option, confirmedR3) {
+    if (state.busyDecisionId || state.busyAudit) return { ok: false, status: 0, error: "已有提交进行中" };
+    const draft = draftFor(decision.id);
+    draft.error = null;
+    state.busyDecisionId = decision.id;
+    state.busyOptionId = option.id;
+    state.postError = null;
+    renderHeader();
+    renderQueue();
+    renderBanners();
+    try {
+      await postJSON("/api/decide", {
+        id: decision.id,
+        option_id: option.id,
+        note: draft.note || "",
+        confirm_r3: decision.risk_class === "R3" && confirmedR3 === true
+      });
+      state.busyDecisionId = null;
+      state.busyOptionId = null;
+      state.drafts.delete(decision.id);
+      if (state.openDeferId === decision.id) state.openDeferId = null;
+      await refreshAll();
+      return { ok: true, status: 200 };
+    } catch (error) {
+      state.busyDecisionId = null;
+      state.busyOptionId = null;
+      const message = errorZh(error);
+      draft.error = message;
+      state.postError = error;
+      if (error && error.status === 404) {
+        state.drafts.delete(decision.id);
+        if (state.openDeferId === decision.id) state.openDeferId = null;
+        await refreshAll();
+        state.postError = error;
+        renderBanners();
+      } else {
+        renderHeader();
+        renderQueue();
+        renderBanners();
+      }
+      return { ok: false, status: (error && error.status) || 0, error: message };
+    }
+  }
+  async function submitDefer(decision) {
+    if (state.busyDecisionId || state.busyAudit || doctorBlocked()) return;
+    const draft = draftFor(decision.id);
+    const when = draft.deferAt ? new Date(draft.deferAt) : null;
+    if (!when || Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
+      draft.error = "延后时间必须在未来。";
+      renderQueue();
+      const time = withinCard(decision.id, ".defer-time");
+      if (time) time.focus();
+      return;
+    }
+    const nextId = nextCardId(decision.id);
+    draft.error = null;
+    state.busyDecisionId = decision.id;
+    state.busyOptionId = null;
+    state.postError = null;
+    renderHeader();
+    renderQueue();
+    renderBanners();
+    try {
+      await postJSON("/api/defer", { id: decision.id, until: when.toISOString(), reason: draft.note || "" });
+      state.busyDecisionId = null;
+      state.drafts.delete(decision.id);
+      state.openDeferId = null;
+      await refreshAll();
+      focusDecisionCard(nextId);
+    } catch (error) {
+      state.busyDecisionId = null;
+      const message = errorZh(error);
+      draft.error = message;
+      state.postError = error;
+      if (error && error.status === 404) {
+        state.drafts.delete(decision.id);
+        if (state.openDeferId === decision.id) state.openDeferId = null;
+        await refreshAll();
+        state.postError = error;
+        renderBanners();
+      } else {
+        renderHeader();
+        renderQueue();
+        renderBanners();
+        const confirm = withinCard(decision.id, ".defer-confirm");
+        if (confirm) confirm.focus();
+      }
+    }
+  }
+  async function closeAudit() {
+    if (state.busyAudit || doctorBlocked() || state.auditError || !state.audit || state.audit.closed) return;
+    state.busyAudit = true;
+    state.postError = null;
+    renderModal();
+    renderHeader();
+    renderAudit();
+    renderBanners();
+    try {
+      await postJSON("/api/audit/close", {});
+      state.busyAudit = false;
+      closeModal(false);
+      await refreshAll();
+      const bar = byId("audit-bar");
+      bar.focus();
+    } catch (error) {
+      state.busyAudit = false;
+      if (error && error.status === 409) {
+        state.postError = null;
+        closeModal(false);
+        await refreshAll();
+      } else {
+        state.postError = error;
+        if (state.modal) {
+          state.modal.error = errorZh(error);
+          state.modal.busy = false;
+          renderModal();
+          focusModalFirst();
+        }
+        renderHeader();
+        renderAudit();
+        renderBanners();
+      }
+    }
+  }
+
+  // ---- audit --------------------------------------------------------------
+  function auditItem(label, value, className) {
+    const item = el("span", "audit-item");
+    item.appendChild(el("span", "audit-k", label));
+    item.appendChild(el("span", "audit-v " + (className || ""), value));
+    return item;
+  }
+  function renderAudit() {
+    const body = byId("audit-body");
+    const toggle = byId("audit-toggle");
+    const bar = byId("audit-bar");
+    clear(body);
+    const audit = state.audit;
+    const counts = (audit && audit.counts) || {};
+    const attention = (audit && audit.attention) || (state.today && state.today.attention) || {};
+    const date = (state.today && state.today.date) || (audit && audit.date) || "—";
+    const planned = (state.today && state.today.config && state.today.config.decision_windows) || attention.windows_planned || 0;
+    const open = typeof counts.open_decisions === "number" ? counts.open_decisions : 0;
+
+    toggle.setAttribute("aria-expanded", state.auditExpanded ? "true" : "false");
+    let toggleText = "审计 · 待决策 " + open + " · 窗口 " + (attention.windows_used || 0) + "/" + planned;
+    if (state.auditError) toggleText = "审计 · 状态未知";
+    else if (audit && audit.closed) toggleText = "审计 · 已关闭";
+    byId("audit-toggle-text").textContent = toggleText;
+    bar.classList.toggle("is-collapsed", !state.auditExpanded);
+
+    if (state.auditError) {
+      append(body, el("span", "audit-lead", "审计状态未知"));
+      const retry = el("button", "btn btn-ghost btn-sm", "重试");
+      retry.type = "button";
+      retry.addEventListener("click", () => refreshAll());
+      body.appendChild(retry);
+      const close = el("button", "btn btn-danger-ghost", "关闭审计");
+      close.type = "button";
+      close.disabled = true;
+      close.title = "审计状态未知时不能关闭";
+      body.appendChild(close);
+      return;
+    }
+    if (!audit) {
+      append(body, el("span", "audit-lead", "审计"), el("span", "audit-v", "加载中…"));
+      return;
+    }
+
+    const lead = el("span", "audit-lead");
+    append(lead, "审计 ", el("span", "num", date));
+    body.appendChild(lead);
+
+    if (audit.closed) {
+      const closed = audit.audit || {};
+      body.appendChild(el("span", "audit-closed", "✓ 审计已关闭" + (closed.id ? " · " + closed.id : "") + " · 今日不可重复关闭"));
+      const summary = closed.summary && !/^Daily audit/.test(closed.summary) ? closed.summary : "";
+      if (summary) body.appendChild(el("span", "audit-summary", summary));
+      return;
+    }
+
+    body.appendChild(auditItem("待决策", String(open)));
+    body.appendChild(auditItem("已决策", String(counts.decided_today || 0)));
+    body.appendChild(auditItem("已延期", String(counts.deferred_today || 0)));
+    body.appendChild(auditItem("窗口", (attention.windows_used || 0) + "/" + planned, "num"));
+    body.appendChild(auditItem("卡片", String(attention.cards_used || 0)));
+    const budget = attention.budget_status || "ok";
+    body.appendChild(auditItem("预算", zh(budgetZh, budget, "正常"), budgetClass[budget] || ""));
+    body.appendChild(el("span", "grow"));
+
+    const close = el("button", "btn btn-danger-ghost", "关闭审计");
+    close.type = "button";
+    close.disabled = doctorBlocked() || state.busyAudit;
+    if (doctorBlocked()) close.title = "数据校验错误：拍板与关闭审计已禁用。";
+    close.addEventListener("click", openAuditModal);
+    body.appendChild(close);
+  }
+
+  // ---- modal --------------------------------------------------------------
+  function focusModalFirst() {
+    const modal = byId("modal");
+    const target = modal.querySelector("[data-autofocus]") || modal.querySelector("button:not([disabled])") || modal;
+    if (target) target.focus();
+  }
+  function openR3Modal(decision, option) {
+    state.modal = { type: "r3", decision: decision, option: option, error: null, busy: false, trigger: document.activeElement };
+    renderModal();
+    byId("modal-layer").hidden = false;
+    focusModalFirst();
+  }
+  function openAuditModal() {
+    if (state.busyAudit || doctorBlocked() || state.auditError || !state.audit || state.audit.closed) return;
+    state.modal = { type: "audit", error: null, busy: false, trigger: document.activeElement };
+    renderModal();
+    byId("modal-layer").hidden = false;
+    focusModalFirst();
+  }
+  function openHelp() {
+    state.modal = { type: "help", trigger: document.activeElement };
+    renderModal();
+    byId("modal-layer").hidden = false;
+    focusModalFirst();
+  }
+  function closeModal(restoreFocus) {
+    const modal = state.modal;
+    state.modal = null;
+    byId("modal-layer").hidden = true;
+    clear(byId("modal"));
+    if (restoreFocus && modal && modal.trigger && document.contains(modal.trigger)) {
+      modal.trigger.focus();
+    }
+  }
+  function modalField(label, value) {
+    const node = document.createElement("div");
+    node.appendChild(el("span", "modal-k", label));
+    node.appendChild(el("span", "modal-v", value));
+    return node;
+  }
+  function renderModal() {
+    const layer = byId("modal-layer");
+    const modal = byId("modal");
+    const current = state.modal;
+    clear(modal);
+    if (!current) {
+      layer.hidden = true;
+      return;
+    }
+    modal.setAttribute("aria-busy", current.busy ? "true" : "false");
+    if (current.type === "r3") {
+      const head = el("div", "modal-head");
+      head.appendChild(el("span", "dot-danger"));
+      head.appendChild(el("h3", "", "R3 不可逆 / 生产决策"));
+      head.querySelector("h3").id = "modal-title";
+      modal.appendChild(head);
+      modal.appendChild(el("p", "modal-sub", current.decision.id + " · " + (current.decision.title || "")));
+      const fields = el("div", "modal-fields");
+      append(fields,
+        modalField("所选选项", current.option.label || current.option.id),
+        modalField("项目", current.decision.project_id || "—"),
+        modalField("影响", zh(impactZh, current.decision.impact)),
+        modalField("可逆性", zh(reversibilityZh, current.decision.reversibility))
+      );
+      modal.appendChild(fields);
+      modal.appendChild(el("p", "modal-note", "本次只记录你的人工决定，不会执行默认动作。"));
+      if (current.error) modal.appendChild(el("p", "modal-error", current.error));
+      const actions = el("div", "modal-actions");
+      const back = el("button", "btn btn-tonal", "返回，不做决定");
+      back.type = "button";
+      back.setAttribute("data-autofocus", "true");
+      back.disabled = current.busy;
+      back.addEventListener("click", () => closeModal(true));
+      const confirm = el("button", "btn btn-danger-solid", current.busy ? "提交中…" : "确认记录：" + (current.option.label || current.option.id));
+      confirm.type = "button";
+      confirm.disabled = current.busy;
+      confirm.addEventListener("click", confirmR3);
+      append(actions, back, confirm);
+      modal.appendChild(actions);
+      return;
+    }
+    if (current.type === "audit") {
+      const head = el("div", "modal-head");
+      head.appendChild(el("span", "dot-danger"));
+      head.appendChild(el("h3", "", "关闭今日审计"));
+      head.querySelector("h3").id = "modal-title";
+      modal.appendChild(head);
+      const date = (state.today && state.today.date) || (state.audit && state.audit.date) || "今日";
+      modal.appendChild(el("p", "modal-sub", "审计 " + date));
+      modal.appendChild(el("p", "modal-body", "关闭 " + date + " 的审计？关闭后今天不能再次关闭；已记录的决策和延期不受影响。"));
+      if (current.error) modal.appendChild(el("p", "modal-error", current.error));
+      const actions = el("div", "modal-actions");
+      const back = el("button", "btn btn-tonal", "返回，不关闭");
+      back.type = "button";
+      back.setAttribute("data-autofocus", "true");
+      back.disabled = current.busy;
+      back.addEventListener("click", () => closeModal(true));
+      const confirm = el("button", "btn btn-danger-solid", current.busy ? "提交中…" : "关闭今日审计");
+      confirm.type = "button";
+      confirm.disabled = current.busy;
+      confirm.addEventListener("click", closeAudit);
+      append(actions, back, confirm);
+      modal.appendChild(actions);
+      return;
+    }
+    if (current.type === "help") {
+      const head = el("div", "modal-head");
+      head.appendChild(el("h3", "", "快捷键"));
+      head.querySelector("h3").id = "modal-title";
+      modal.appendChild(head);
+      const list = el("dl", "help-list");
+      const rows = [
+        [["j", "k"], "切换上一个 / 下一个项目"],
+        [["1", "2", "3"], "跳到第 1–3 个项目"],
+        [["n", "p"], "聚焦下一 / 上一张决策卡（不会拍板）"],
+        [["r"], "刷新全部数据"],
+        [["?"], "打开 / 关闭本帮助"],
+        [["Esc"], "按层关闭确认层、延后编辑、详情"],
+        [["Enter"], "在项目行上展开详情"]
+      ];
+      rows.forEach(([keys, text]) => {
+        const row = el("div", "help-row");
+        const dt = el("dt");
+        keys.forEach((key, index) => {
+          if (index) dt.appendChild(document.createTextNode(" "));
+          dt.appendChild(el("kbd", "", key));
+        });
+        row.appendChild(dt);
+        row.appendChild(el("dd", "", text));
+        list.appendChild(row);
+      });
+      modal.appendChild(list);
+      modal.appendChild(el("p", "modal-note", "单键不会拍板；必须用 Tab 聚焦到选项按钮后再激活。"));
+      modal.appendChild(el("p", "modal-note", "数据校验错误时，拍板按钮已禁用，关闭审计也不可用；修复后点刷新重试。"));
+      const warnings = (state.doctor && Array.isArray(state.doctor.warnings)) ? state.doctor.warnings : [];
+      if (warnings.length) {
+        const listNode = el("ul", "banner-list");
+        warnings.forEach((item) => listNode.appendChild(el("li", "", diagnosticZh(item))));
+        modal.appendChild(el("p", "modal-k", "数据校验提示"));
+        modal.appendChild(listNode);
+      }
+      const actions = el("div", "modal-actions");
+      const close = el("button", "btn btn-tonal", "关闭帮助");
+      close.type = "button";
+      close.setAttribute("data-autofocus", "true");
+      close.addEventListener("click", () => closeModal(true));
+      actions.appendChild(close);
+      modal.appendChild(actions);
+      return;
+    }
+  }
+  async function confirmR3() {
+    const current = state.modal;
+    if (!current || current.type !== "r3" || current.busy) return;
+    current.busy = true;
+    current.error = null;
+    renderModal();
+    const modal = byId("modal");
+    modal.focus();
+    const nextId = nextCardId(current.decision.id);
+    const result = await submitDecide(current.decision, current.option, true);
+    if (result.ok) {
+      closeModal(false);
+      focusDecisionCard(nextId);
+      return;
+    }
+    if (result.status === 404) {
+      closeModal(false);
+      focusDecisionCard(nextId);
+      return;
+    }
+    if (state.modal) {
+      state.modal.busy = false;
+      state.modal.error = result.error;
+      renderModal();
+      focusModalFirst();
+    }
+  }
+
+  // ---- refresh ------------------------------------------------------------
+  function captureFocus() {
+    const active = document.activeElement;
+    if (!active || active === document.body) return null;
+    if (byId("modal") && byId("modal").contains(active)) return null;
+    const option = active.closest && active.closest("[data-option-id]");
+    if (option) {
+      const card = option.closest(".card[data-decision-id]");
+      return { kind: "option", decisionId: card && card.dataset.decisionId, optionId: option.dataset.optionId };
+    }
+    const card = active.closest && active.closest(".card[data-decision-id]");
+    if (card) return { kind: "card", decisionId: card.dataset.decisionId };
+    const row = active.closest && active.closest(".prow[data-project-id]");
+    if (row) return { kind: "project", id: row.dataset.projectId };
+    return null;
+  }
+  function restoreFocus(spec) {
+    if (!spec || state.modal) return;
+    if (spec.kind === "project") {
+      const row = projectRowNode(spec.id);
+      if (row) row.focus();
+      return;
+    }
+    const card = cardNode(spec.decisionId);
+    if (!card) return;
+    if (spec.kind === "option") {
+      const option = Array.from(card.querySelectorAll("[data-option-id]")).find((node) => node.dataset.optionId === spec.optionId);
+      if (option) { option.focus(); return; }
+    }
+    card.focus();
+  }
+  async function refreshAll() {
+    if (state.refreshing) return;
+    const focusSpec = captureFocus();
+    state.refreshing = true;
+    renderHeader();
+    const results = await Promise.allSettled([getJSON("/api/today"), getJSON("/api/audit"), getDoctor()]);
+    let todayOk = false;
+    if (results[0].status === "fulfilled") {
+      state.today = results[0].value;
+      state.todayError = null;
+      state.lastRefresh = new Date();
+      todayOk = true;
+    } else {
+      state.todayError = results[0].reason;
+      if (!state.postError) state.postError = null;
+    }
+    if (results[1].status === "fulfilled") {
+      state.audit = results[1].value;
+      state.auditError = null;
+    } else {
+      state.auditError = results[1].reason;
+    }
+    if (results[2].status === "fulfilled") {
+      state.doctor = results[2].value;
+      state.doctorError = null;
+    } else {
+      state.doctorError = results[2].reason;
+    }
+    if (todayOk) state.postError = null;
+    state.refreshing = false;
+    renderHeader();
+    renderProjects();
+    renderQueue();
+    renderAudit();
+    renderBanners();
+    restoreFocus(focusSpec);
+  }
+
+  // ---- keyboard -----------------------------------------------------------
+  function modalFocusables() {
+    return Array.from(byId("modal").querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])"));
+  }
+  function handleModalKey(event) {
+    const current = state.modal;
+    if (!current) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (!current.busy) closeModal(true);
+      return;
+    }
+    if (current.type === "help" && event.key === "?") {
+      event.preventDefault();
+      closeModal(true);
+      return;
+    }
+    if (event.key === "Tab") {
+      const focusables = modalFocusables();
+      if (!focusables.length) {
+        event.preventDefault();
+        byId("modal").focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !byId("modal").contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !byId("modal").contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+  function escapeLayers() {
+    if (state.modal) {
+      if (!state.modal.busy) closeModal(true);
+      return true;
+    }
+    if (state.openDeferId) {
+      const draft = draftFor(state.openDeferId);
+      const id = state.openDeferId;
+      draft.deferOpen = false;
+      draft.error = null;
+      state.openDeferId = null;
+      renderQueue();
+      const trigger = withinCard(id, ".btn-defer");
+      if (trigger) trigger.focus();
+      return true;
+    }
+    if (!state.detailCollapsed && selectedProject()) {
+      collapseDetail();
+      return true;
+    }
+    const active = document.activeElement;
+    if (active && active.closest && active.closest(".card")) {
+      active.blur();
+      return true;
+    }
+    return false;
+  }
+  function moveProject(direction) {
+    const projects = (state.today && state.today.projects) || [];
+    if (!projects.length) return;
+    const index = projects.findIndex((project) => project.id === state.selectedId);
+    const next = index === -1 ? 0 : (index + direction + projects.length) % projects.length;
+    selectProject(projects[next].id, { expand: false });
+  }
+  function moveCardFocus(direction) {
+    const cards = Array.from(document.querySelectorAll(".card[data-decision-id]"));
+    if (!cards.length) return;
+    const active = document.activeElement;
+    const currentCard = active && active.closest ? active.closest(".card[data-decision-id]") : null;
+    let index = currentCard ? cards.indexOf(currentCard) : -1;
+    if (index === -1) index = direction > 0 ? -1 : 0;
+    const next = (index + direction + cards.length) % cards.length;
+    cards[next].focus();
+    cards[next].scrollIntoView({ block: "nearest" });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (state.modal) {
+      handleModalKey(event);
+      return;
+    }
+    if (event.key === "Escape") {
+      if (escapeLayers()) event.preventDefault();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isEditable(event.target)) return;
+    if (event.key === "?") {
+      event.preventDefault();
+      openHelp();
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === "j") { event.preventDefault(); moveProject(1); return; }
+    if (key === "k") { event.preventDefault(); moveProject(-1); return; }
+    if (event.key >= "1" && event.key <= "3") {
+      const projects = (state.today && state.today.projects) || [];
+      const index = Number(event.key) - 1;
+      if (projects[index]) {
+        event.preventDefault();
+        selectProject(projects[index].id, { expand: false });
+      }
+      return;
+    }
+    if (key === "n") { event.preventDefault(); moveCardFocus(1); return; }
+    if (key === "p") { event.preventDefault(); moveCardFocus(-1); return; }
+    if (key === "r") {
+      event.preventDefault();
+      if (!anyBusy()) refreshAll();
+    }
+  });
+
+  // ---- wiring -------------------------------------------------------------
+  byId("refresh-btn").addEventListener("click", () => {
+    if (!anyBusy()) refreshAll();
+  });
+  byId("help-btn").addEventListener("click", openHelp);
+  byId("audit-toggle").addEventListener("click", () => {
+    state.auditExpanded = !state.auditExpanded;
+    renderAudit();
+  });
+  byId("modal-layer").addEventListener("click", (event) => {
+    if (event.target === byId("modal-layer") && state.modal && !state.modal.busy) closeModal(true);
+  });
+  mobileQuery.addEventListener("change", () => {
+    renderProjects();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (!state.lastRefresh) return;
+    if (Date.now() - state.lastRefresh.getTime() > 5000 && !anyBusy()) refreshAll();
+  });
+  window.setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    if (anyBusy() || state.modal) return;
+    if (isEditable(document.activeElement)) return;
+    refreshAll();
+  }, 30000);
+  window.setInterval(updateStamp, 10000);
+
+  renderHeader();
+  renderProjects();
+  renderQueue();
+  renderAudit();
+  renderBanners();
+  refreshAll();
+})();
+</script>
+</body>
+</html>
